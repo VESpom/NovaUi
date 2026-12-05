@@ -58,16 +58,16 @@ Tab.__index = Tab
 ----------------------------------------------------------------------
 
 local DEFAULT_THEME = {
-	Background = Color3.fromRGB(13, 13, 18),
-	Panel = Color3.fromRGB(19, 19, 26),
-	Element = Color3.fromRGB(26, 26, 35),
-	ElementHover = Color3.fromRGB(36, 36, 49),
-	Off = Color3.fromRGB(52, 52, 68),
+	Background = Color3.fromRGB(10, 8, 16),
+	Panel = Color3.fromRGB(15, 12, 23),
+	Element = Color3.fromRGB(21, 17, 32),
+	ElementHover = Color3.fromRGB(30, 25, 45),
+	Off = Color3.fromRGB(46, 40, 66),
 	Stroke = Color3.fromRGB(255, 255, 255), -- always used with high transparency
-	Text = Color3.fromRGB(236, 236, 246),
-	Muted = Color3.fromRGB(140, 140, 165),
-	Accent = Color3.fromRGB(150, 120, 255),
-	AccentLight = Color3.fromRGB(181, 160, 255),
+	Text = Color3.fromRGB(232, 228, 245),
+	Muted = Color3.fromRGB(135, 128, 165),
+	Accent = Color3.fromRGB(128, 90, 226),
+	AccentLight = Color3.fromRGB(165, 138, 240),
 	White = Color3.fromRGB(255, 255, 255),
 }
 
@@ -86,9 +86,9 @@ end
 local SCHEME_KEYS = { "SchemeColor", "Background", "Header", "TextColor", "ElementColor" }
 local SCHEMES = {
 	DarkTheme = {
-		SchemeColor = Color3.fromRGB(150, 120, 255), Background = Color3.fromRGB(13, 13, 18),
-		Header = Color3.fromRGB(19, 19, 26), TextColor = Color3.fromRGB(236, 236, 246),
-		ElementColor = Color3.fromRGB(26, 26, 35),
+		SchemeColor = Color3.fromRGB(128, 90, 226), Background = Color3.fromRGB(10, 8, 16),
+		Header = Color3.fromRGB(15, 12, 23), TextColor = Color3.fromRGB(232, 228, 245),
+		ElementColor = Color3.fromRGB(21, 17, 32),
 	},
 	LightTheme = {
 		SchemeColor = Color3.fromRGB(80, 120, 255), Background = Color3.fromRGB(245, 245, 250),
@@ -177,7 +177,6 @@ local COLOR_GOOD = Color3.fromRGB(80, 220, 140)
 -- recolour matches instances by colour, and pure white would be mistaken for a theme's text colour.
 local ON_ACCENT = Color3.fromRGB(250, 250, 252)
 local GRAD_BASE = Color3.fromRGB(255, 255, 254)
-local ICE = Color3.fromRGB(90, 200, 255)
 
 local STYLE_QUAD = Enum.EasingStyle.Quad
 local STYLE_QUART = Enum.EasingStyle.Quart
@@ -1261,19 +1260,18 @@ function Library:_themed(fn)
 	table.insert(self._themeHooks, fn)
 end
 
--- Thin accent -> ice border.
+-- Thin dim border: the accent sunk into the background, nothing bright, no glow.
 function Library:_addEdge(parent)
 	local theme = self.Theme
 	local line = create("UIStroke", {
 		Color = GRAD_BASE,
 		Thickness = 1,
-		Transparency = 0.2,
+		Transparency = 0.3,
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 		Parent = parent,
 	})
-	local grad = create("UIGradient", { Rotation = 35, Parent = line })
 	local function paint()
-		grad.Color = ColorSequence.new(theme.Accent, mix(theme.Accent, ICE, 0.65))
+		line.Color = mix(theme.Accent, theme.Background, 0.7)
 	end
 	paint()
 	self:_themed(paint)
@@ -1471,7 +1469,7 @@ function Library:_buildLoader(options, keyCfg, startAtKey)
 		return btn
 	end
 	local function outlineButton(parent, text, x, y, w, h)
-		local ring = stroke(theme.Accent, 0.45, 1)
+		local ring = stroke(theme.Accent, 0.8, 1)
 		local btn = create("TextButton", {
 			Name = "Secondary",
 			Position = UDim2.fromOffset(x, y),
@@ -1487,10 +1485,10 @@ function Library:_buildLoader(options, keyCfg, startAtKey)
 			Parent = parent,
 		}, { corner(9), ring })
 		self:_connect(btn.MouseEnter, function()
-			tween(ring, 0.12, { Transparency = 0.1 })
+			tween(ring, 0.12, { Transparency = 0.5 })
 		end)
 		self:_connect(btn.MouseLeave, function()
-			tween(ring, 0.12, { Transparency = 0.45 })
+			tween(ring, 0.12, { Transparency = 0.8 })
 		end)
 		return btn
 	end
@@ -2138,7 +2136,7 @@ function Library.new(options)
 		}, { pillCorner(), ring })
 		self:_connect(button.MouseEnter, function()
 			tween(button, 0.12, { TextColor3 = hoverColor })
-			tween(ring, 0.12, { Color = hoverColor, Transparency = 0.2 })
+			tween(ring, 0.12, { Color = hoverColor, Transparency = 0.55 })
 		end)
 		self:_connect(button.MouseLeave, function()
 			tween(button, 0.12, { TextColor3 = theme.Muted })
@@ -2178,7 +2176,7 @@ function Library.new(options)
 		Parent = sidebar,
 	}, { corner(8), padding(10, 0, 10, 0), searchRing })
 	self:_connect(self._search.Focused, function()
-		tween(searchRing, 0.15, { Transparency = 0.3 })
+		tween(searchRing, 0.15, { Transparency = 0.6 })
 	end)
 	self:_connect(self._search.FocusLost, function()
 		tween(searchRing, 0.15, { Transparency = 1 })
@@ -2228,7 +2226,8 @@ function Library.new(options)
 	})
 	local function paintIndicator()
 		local fill = readableFill(theme.Accent)
-		indicatorGrad.Color = ColorSequence.new(fill, mix(fill, BLACK, 0.4))
+		local flat = mix(fill, BLACK, 0.35) -- flat dark purple, no bright gradient
+		indicatorGrad.Color = ColorSequence.new(flat, flat)
 	end
 	paintIndicator()
 	self:_themed(paintIndicator)
@@ -2746,7 +2745,8 @@ function Tab:_newCard(title)
 		local grad = create("UIGradient", { Rotation = 0, Parent = header })
 		local function paint()
 			local fill = readableFill(theme.Accent)
-			grad.Color = ColorSequence.new(fill, mix(fill, BLACK, 0.45))
+			local flat = mix(fill, BLACK, 0.5) -- flat dark purple, no bright gradient
+			grad.Color = ColorSequence.new(flat, flat)
 		end
 		paint()
 		win:_themed(paint)
@@ -2786,7 +2786,7 @@ function Tab:_newCard(title)
 			Parent = header,
 		}, { corner(6), ring })
 		win:_connect(fold.MouseEnter, function()
-			tween(ring, 0.1, { Transparency = 0.2 })
+			tween(ring, 0.1, { Transparency = 0.5 })
 		end)
 		win:_connect(fold.MouseLeave, function()
 			tween(ring, 0.1, { Transparency = 0.7 })
@@ -2948,7 +2948,7 @@ function Tab:_hotkey(parent, opts, fire, label, chipProps)
 		refresh()
 		win:_connect(chip.MouseEnter, function()
 			if not listening then
-				tween(chipStroke, 0.12, { Transparency = 0.3 })
+				tween(chipStroke, 0.12, { Transparency = 0.55 })
 			end
 		end)
 		win:_connect(chip.MouseLeave, function()
@@ -3168,7 +3168,7 @@ function Tab:Toggle(text, default, callback, opts)
 	end)
 	win:_connect(btn.MouseEnter, function()
 		if not state then
-			tween(boxStroke, 0.12, { Transparency = 0.35, Color = theme.Accent })
+			tween(boxStroke, 0.12, { Transparency = 0.6, Color = theme.Accent })
 		end
 	end)
 	win:_connect(btn.MouseLeave, function()
@@ -3373,7 +3373,7 @@ function Tab:Input(text, placeholder, callback, opts)
 	}, { corner(7), padding(10, 0, 10, 0), boxStroke })
 
 	win:_connect(box.Focused, function()
-		tween(boxStroke, 0.15, { Transparency = 0.2, Color = theme.Accent })
+		tween(boxStroke, 0.15, { Transparency = 0.6, Color = theme.Accent })
 	end)
 	win:_connect(box.FocusLost, function(enterPressed)
 		tween(boxStroke, 0.15, { Transparency = 0.9, Color = theme.Stroke })

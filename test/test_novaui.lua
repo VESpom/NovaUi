@@ -956,13 +956,12 @@ test("login: card matches the window, has the gradient border and a close button
 		end
 	end
 	check(edge ~= nil, "border exists")
-	local grad
-	for _, ch in ipairs(edge and edge:GetChildren() or {}) do
-		if M.classOf(ch) == "UIGradient" then
-			grad = ch
-		end
+	local hasGrad = false
+	for _, ch in ipairs(edge:GetChildren()) do
+		hasGrad = hasGrad or M.classOf(ch) == "UIGradient"
 	end
-	check(grad ~= nil, "border is a gradient")
+	check(not hasGrad, "border is one flat dim line, no gradient")
+	check(edge.Transparency >= 0.3, "border is quiet")
 	check(findByName(win.Gui, "Glow") == nil and findByName(win.Gui, "BarFill") == nil, "no glow, no loading bar")
 	check(findByName(win.Gui, "CardClose") ~= nil, "close button present")
 end)
@@ -2038,14 +2037,9 @@ test("settings: changing a colour picker recolours the live window", function()
 	S.pickers.SchemeColor:Set(c3(255, 0, 0))
 	eq(win._scheme.SchemeColor, c3(255, 0, 0), "scheme updated")
 	eq(win.Theme.Accent, c3(255, 0, 0), "theme updated")
-	local function edgeStart()
-		for _, ch in ipairs(win._edge:GetChildren()) do
-			if M.classOf(ch) == "UIGradient" then
-				return ch.Color.Keypoints[1].Value
-			end
-		end
-	end
-	eq(edgeStart(), c3(255, 0, 0), "border gradient follows the accent")
+	local e = win._edge.Color
+	check(e.R > e.G and e.R > e.B, "border follows the accent (dim red)")
+	check(e.R < 0.6, "and stays dim")
 	S.pickers.Background:Set(c3(1, 2, 3))
 	eq(win._main.BackgroundColor3, c3(1, 2, 3), "window background recoloured")
 	S.pickers.TextColor:Set(c3(10, 200, 10))
@@ -2106,13 +2100,9 @@ test("settings: ChangeColor still works and goes through the same recolour", fun
 	local _, win = setWin()
 	win:ChangeColor("SchemeColor", c3(5, 6, 7))
 	eq(win.Theme.Accent, c3(5, 6, 7), "theme")
-	local edge
-	for _, ch in ipairs(win._edge:GetChildren()) do
-		if M.classOf(ch) == "UIGradient" then
-			edge = ch.Color.Keypoints[1].Value
-		end
-	end
-	eq(edge, c3(5, 6, 7), "border gradient")
+	local before = win._edge.Color
+	win:ChangeColor("SchemeColor", c3(200, 0, 0))
+	check(win._edge.Color ~= before, "border repainted from the new accent")
 	win:ChangeColor("Nope", c3(1, 1, 1))
 end)
 
