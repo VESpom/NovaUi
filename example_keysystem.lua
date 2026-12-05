@@ -2,9 +2,9 @@
 local Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/VESpom/NovaUi/main/source.lua"))()
 
 -- CreateLib WAITS here until a valid key is entered, so nothing below runs before that.
--- Leave KeySystem out and the UI opens right after Enter, like before.
+-- Leave KeySystem out and the UI opens right after Enter.
 local Window = Library.CreateLib("My Hub", "DarkTheme", {
-	-- Image = "https://raw.githubusercontent.com/YOU/REPO/main/logo.png", -- custom logo on the login card (or an asset id)
+	-- Image = "logo.png", -- a png in workspace/NovaUI (or a Roblox image id)
 	KeySystem = {
 		Key = "hello123", -- one key (or Keys = { "a", "b" })
 		-- KeyHash = Library.HashKey("hello123"), -- store only a salted hash in your script instead of the plain key

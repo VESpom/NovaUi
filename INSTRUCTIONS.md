@@ -1,6 +1,6 @@
 # NovaUI
 
-Same calls as Kavo UI Library. Only the look and the loadstring change.
+Small dark UI for Roblox executors. Tabs, sections, elements.
 
 ## Getting Loadstring
 
@@ -168,72 +168,55 @@ Change one color later:
 Library:ChangeColor("Background", Color3.fromRGB(10, 10, 10))
 ```
 
+## Window options
+
+```lua
+local Window = Library.CreateLib("TITLE", "DarkTheme", {
+    Subtitle = "v1.0",                  -- small text under the title, adds a green dot
+    Size = Vector2.new(700, 430),
+    Columns = 1,                        -- default 2: sections sit side by side
+    Loader = false,                     -- skip the Enter card
+    ToggleKey = Enum.KeyCode.RightShift,
+    OnEnter = function(window) window:Notify("Hi", "Loaded") end,
+    Hotkeys = false,                    -- hide the small key boxes on buttons and toggles
+})
+```
+
+Sections are cards. Click the small button on a card header to fold it. The **Search tabs...** box on the left hides tabs that do not match.
+
+## Logo
+
+Shown on the Enter card and in the top bar. If it can not load, the first letter of the title stays and a warning is printed.
+
+```lua
+{ Image = 1234567890 }             -- a Roblox image id
+{ Image = "logo.png" }             -- a png in your executor's workspace/NovaUI folder
+{ Image = { User = "Local" } }     -- the avatar of whoever is playing
+```
+
+## Key screen
+
+Leave `KeySystem` out and the Enter button opens the UI straight away. With it, Enter leads to a key box.
+
+```lua
+local Window = Library.CreateLib("TITLE", "DarkTheme", {
+    KeySystem = {
+        Key = "hello123",              -- or Keys = { "a", "b" }
+        -- KeyHash = Library.HashKey("hello123"),   -- keep only a hash in your script
+        -- Link = "https://discord.gg/yourinvite",  -- adds a Get Key button (copies the link)
+        -- LinkText = "Get Key",
+        -- Note = "Join our Discord to get a key",
+        -- MaxAttempts = 5,            -- wrong keys before a timed lockout
+        -- Validate = function(key) return key == "x", { plan = "pro" } end,
+    },
+})
+```
+
+- `CreateLib` waits until a valid key is entered, so the rest of your script does not run before that.
+- **Remember my key** is on by default when the executor has `writefile` and `readfile`. A saved key is checked again each time, and it unlocks on Enter. If it stopped working you get a message and it does not count as an attempt. Turn it off with `RememberKey = false`.
+- The saved key is plain text in your workspace folder.
+- A check inside the script can always be edited out by whoever runs it. For real protection keep your code on your server and return it from `Validate`.
+
 ## Settings
 
-Press the **⚙** button next to the close button. It has themes, colors and backgrounds.
-
----
-
-# Backgrounds
-
-You set the background yourself. Nothing is stored in GitHub. A background only works with a **Roblox asset id**: a number you get after uploading your own image or video to Roblox.
-
-## Image background
-
-1. Upload a **PNG or JPG** on Roblox (Creator Hub, Assets, Images).
-2. Copy the number of the image (the id).
-3. Use it:
-
-```lua
-Window:SetBackground({ Image = 1234567890 })
-```
-
-Not supported: webp and gif.
-
-## Video background
-
-1. Make your video match **all** of these:
-   1. File type: **.mp4** or **.mov** (Roblox upload accepts these).
-   2. Length: **5 minutes at most**. Shorter is better, it loops.
-   3. Size: under **3.75 GB**. Aim for **under 50 MB**, so it loads fast.
-   4. Resolution: **1280x720 or smaller** is best. 1920x1080 works but is heavier.
-   5. Sound is not needed, NovaUI plays it muted.
-2. Upload it on Roblox (Creator Hub, Assets, Videos). Your account must be **13+** and **ID verified**, and Roblox charges **2,000 Robux per upload** at the time of writing ([Roblox docs](https://create.roblox.com/docs/ui/video-frames)).
-3. Copy the number of the video (the id).
-4. Use it:
-
-```lua
-Window:SetBackground({ Video = 1234567890 })
-```
-
-## Make it readable
-
-```lua
-Window:SetBackground({ Video = 1234567890, Dim = 0.62, Glass = 0.2 })
-```
-
-- `Dim` makes the footage darker (0.35 to 0.95).
-- `Glass` makes buttons see-through (0 to 0.4).
-
-## Set it on start, or later
-
-```lua
--- on start
-local Window = Library.CreateLib("TITLE", "DarkTheme", { Background = { Video = 1234567890 } })
-
--- later
-Window:SetBackground({ Image = 1234567890 })
-Window:ClearBackground()
-```
-
-Or without code: **⚙ > Background**, type the id in **Source**, press Enter.
-
-## Save it
-
-**⚙ > Background > Background presets**: type a name, press **Save background preset**. Pick one in **Load preset** any time. Switch on **Auto-load this preset on start** and it comes back by itself next time.
-
-## If nothing shows
-
-1. The id must be a number from **your own upload** (or one Roblox lets your game use). Someone else's private asset will not load.
-2. Wait about 10 seconds. If the video did not load, NovaUI says so in the settings and in the console.
-3. Images: use the **image** id, not a decal id.
+Press the gear button in the top bar. It has themes and colors.

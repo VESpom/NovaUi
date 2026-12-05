@@ -1,4 +1,4 @@
--- NovaUI, Kavo-style. Same calls as Kavo UI Library.
+-- NovaUI: tabs > sections > elements. Put your own code inside the callbacks.
 local Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/VESpom/NovaUi/main/source.lua"))()
 
 local Window = Library.CreateLib("TITLE", "DarkTheme")   -- LightTheme, DarkTheme, GrapeTheme, BloodTheme, Ocean, Midnight, Sentinel, Synapse

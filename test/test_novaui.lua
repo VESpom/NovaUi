@@ -135,7 +135,7 @@ end
 local function keyUI(gui)
 	return {
 		box = findByName(gui, "KeyBox"),
-		verify = findByText(gui, "Verify") or findByText(gui, "Checking..."),
+		verify = findByText(gui, "Unlock") or findByText(gui, "Checking..."),
 		msg = findByName(findByName(gui, "KeyStage"), "Message"),
 		stage = findByName(gui, "KeyStage"),
 	}
@@ -335,7 +335,7 @@ test("no KeySystem: CreateLib returns at once, unlocked, one value", function()
 	check(not findByName(win.Gui, "KeyStage").Visible, "key stage hidden")
 end)
 
-test("no KeySystem: Enter -> loading -> window, OnEnter once", function()
+test("no KeySystem: Enter -> window (no fake loading), OnEnter once", function()
 	local Lib = loadLib()
 	local entered = 0
 	local win = Lib.CreateLib("Hub", "DarkTheme", { OnEnter = function() entered = entered + 1 end })
@@ -344,10 +344,8 @@ test("no KeySystem: Enter -> loading -> window, OnEnter once", function()
 	local card = findByName(gui, "Loader")
 	check(card.Visible and not win._main.Visible, "card shown, window hidden")
 	findByText(gui, "Enter  ›").Activated:Fire()
-	M.advance(0.3)
-	check(findByName(gui, "LoadStage").Visible, "loading stage shown")
-	check(not findByName(gui, "Welcome").Visible, "welcome hidden")
-	M.advance(3)
+	check(findByName(gui, "LoadStage") == nil, "no loading stage any more")
+	M.advance(1)
 	check(win._main.Visible and win.Visible, "window open")
 	check(not card.Visible, "card gone")
 	eq(entered, 1, "OnEnter once")
@@ -358,10 +356,8 @@ test("no KeySystem: Return key presses Enter, only on the welcome stage", functi
 	local win = Lib.CreateLib("Hub", "DarkTheme")
 	M.advance(0.1)
 	uis().InputBegan:Fire(M.input("Keyboard", "Return"), false)
-	M.advance(0.3)
-	check(findByName(win.Gui, "LoadStage").Visible, "Return started loading")
 	uis().InputBegan:Fire(M.input("Keyboard", "Return"), false) -- pressing again must not restart anything
-	M.advance(3)
+	M.advance(1)
 	check(win._main.Visible, "opened once")
 end)
 
@@ -542,7 +538,7 @@ test("KeySystem: a crashing Validate rejects the key and the UI survives", funct
 	enterThenKeyStage(gui)
 	local ui = submit(gui, "anything")
 	has(ui.msg.Text, "Invalid key", "rejected")
-	check(ui.box.Visible and findByText(gui, "Verify") ~= nil, "UI still usable")
+	check(ui.box.Visible and findByText(gui, "Unlock") ~= nil, "UI still usable")
 	check(not r.done, "locked")
 end)
 
@@ -556,7 +552,7 @@ test("KeySystem: a slow Validate shows Checking..., and a hung one times out wit
 	before.Activated:Fire() -- second click while busy must do nothing
 	M.advance(3.5)
 	has(ui.msg.Text, "No answer from the key server", "timeout message")
-	check(findByText(gui, "Verify") ~= nil, "button back to Verify")
+	check(findByText(gui, "Unlock") ~= nil, "button back to Unlock")
 	M.advance(10) -- the abandoned check finally says true: it must NOT unlock
 	check(not r.done and not Lib.__test.isUnlocked(Lib.__test.liveWindows[1]), "late answer is ignored")
 end)
@@ -700,7 +696,7 @@ local function tabsWindow()
 	M.advance(1)
 	return Lib, win, a, b, c
 end
-local TAB_TOP, TAB_H, TAB_GAP = 10, 36, 4
+local TAB_TOP, TAB_H, TAB_GAP = 0, 34, 4
 local function indicatorY(win)
 	return win._tabIndicator.Position.Y.Offset
 end
@@ -799,7 +795,7 @@ test("tabs: button text colours follow the selection", function()
 	local _, win, a, b = tabsWindow()
 	win:SelectTab(b)
 	M.advance(0.5)
-	check(b._button.TextColor3 == win.Theme.Text, "selected tab is bright")
+	check(b._button.TextColor3 == Color3.fromRGB(250, 250, 252), "selected tab text sits on the accent highlight")
 	check(a._button.TextColor3 == win.Theme.Muted, "other tab is muted")
 end)
 
@@ -842,7 +838,7 @@ test("tabs: tab added after others still gets the right indicator slot", functio
 	near(indicatorY(win), TAB_TOP + 5 * (TAB_H + TAB_GAP), 0.01, "6th tab slot")
 end)
 
-test("tabs: Kavo NewTab uses the same smooth navigation", function()
+test("tabs: NewTab uses the same smooth navigation", function()
 	local Lib = loadLib()
 	local win = Lib.CreateLib("Hub", "DarkTheme", { Loader = false })
 	local t1, t2 = win:NewTab("One"), win:NewTab("Two")
@@ -864,10 +860,10 @@ local function placeButtonsForHitTest(gui)
 	-- the mock has no layout engine, so give the widgets real screen rectangles
 	local card = findByName(gui, "Loader")
 	card.AbsolutePosition = M.Vector2.new(460, 200)
-	card.AbsoluteSize = M.Vector2.new(360, 262)
+	card.AbsoluteSize = M.Vector2.new(340, 172)
 	local enter = findByText(gui, "Enter  ›")
-	enter.AbsolutePosition = M.Vector2.new(488, 354)
-	enter.AbsoluteSize = M.Vector2.new(304, 48)
+	enter.AbsolutePosition = M.Vector2.new(478, 284)
+	enter.AbsoluteSize = M.Vector2.new(304, 40)
 	return card, enter
 end
 
@@ -886,33 +882,29 @@ local function drag(card, fromX, fromY, toX, toY, kind)
 	uis().InputEnded:Fire(M.input(kind, nil, toX, toY))
 end
 
-test("enter screen: the Enter button is clear (bold, large, white label on its own fill)", function()
+test("enter screen: the Enter button is a solid accent button with a readable bold label", function()
 	local Lib = loadLib()
 	local win = Lib.CreateLib("Hub", "DarkTheme")
 	local enter = findByText(win.Gui, "Enter  ›")
 	check(enter ~= nil, "button found")
-	check(enter.TextColor3 == Color3.fromRGB(255, 255, 255), "white label")
-	check(enter.TextSize >= 16, "label size >= 16")
+	check(enter.BackgroundTransparency == 0, "solid fill")
+	check(Lib.__test.contrastRatio(enter.TextColor3, enter.BackgroundColor3) >= 4.5, "label contrast >= 4.5:1")
+	check(enter.TextSize >= 14, "label size >= 14")
 	eq(enter.Font.Name, "GothamBold", "bold font")
-	check(enter.BackgroundTransparency == 1, "label is not tinted by a gradient")
-	local fill
-	for _, ch in ipairs(enter.Parent:GetChildren()) do
-		if ch.Name == "Fill" then
-			fill = ch
-		end
-	end
-	check(fill ~= nil, "separate fill frame")
-	local gradient
-	for _, ch in ipairs(fill:GetChildren()) do
-		if M.classOf(ch) == "UIGradient" then
-			gradient = ch
-		end
-	end
-	check(gradient ~= nil, "fill colour comes from its gradient")
-	for _, kp in ipairs(gradient.Color.Keypoints) do
-		check(Lib.__test.contrastRatio(Color3.fromRGB(255, 255, 255), kp.Value) >= 4.5, "white on the gradient end is >= 4.5:1")
-	end
 	check(findByText(win.Gui, "Drag to move  ·  RightShift hides the menu") ~= nil, "hint explains dragging and the hide key")
+end)
+
+test("enter screen: hover and press change the Enter fill, leaving restores it", function()
+	local Lib = loadLib()
+	local win = Lib.CreateLib("Hub", "DarkTheme")
+	local enter = findByText(win.Gui, "Enter  ›")
+	local rest = enter.BackgroundColor3
+	enter.MouseEnter:Fire()
+	M.advance(0.3)
+	check(enter.BackgroundColor3 ~= rest, "hover lightens")
+	enter.MouseLeave:Fire()
+	M.advance(0.3)
+	check(enter.BackgroundColor3 == rest, "leave restores")
 end)
 
 test("login: every piece of text is readable (>= 4.5:1) on every theme, all stages", function()
@@ -928,7 +920,7 @@ test("login: every piece of text is readable (>= 4.5:1) on every theme, all stag
 			return Lib.__test.contrastRatio(fg, bg)
 		end
 		-- labels that sit directly on the card
-		for _, label in ipairs({ "Title", "Subtitle", "Hint", "KeyLabel", "Message", "Status", "CardClose" }) do
+		for _, label in ipairs({ "Title", "Subtitle", "Hint", "KeyLabel", "Message", "CardClose" }) do
 			local d = findByName(gui, label)
 			check(d ~= nil, name .. ": " .. label .. " exists")
 			if d then
@@ -952,12 +944,26 @@ test("login: every piece of text is readable (>= 4.5:1) on every theme, all stag
 	end
 end)
 
-test("login: card is not near-black on dark themes (lifted surface) and has a close button", function()
+test("login: card matches the window, has the gradient border and a close button; no glow or fake loader", function()
 	local Lib = loadLib()
 	local win = Lib.CreateLib("Hub", "DarkTheme")
 	local card = findByName(win.Gui, "Loader")
-	check(card.BackgroundColor3.R > win.Theme.Background.R, "card lighter than the raw background")
-	check(findByName(win.Gui, "Glow") ~= nil, "accent glow present")
+	check(card.BackgroundColor3 == win.Theme.Background, "same surface as the window")
+	local edge
+	for _, ch in ipairs(card:GetChildren()) do
+		if M.classOf(ch) == "UIStroke" then
+			edge = ch
+		end
+	end
+	check(edge ~= nil, "border exists")
+	local grad
+	for _, ch in ipairs(edge and edge:GetChildren() or {}) do
+		if M.classOf(ch) == "UIGradient" then
+			grad = ch
+		end
+	end
+	check(grad ~= nil, "border is a gradient")
+	check(findByName(win.Gui, "Glow") == nil and findByName(win.Gui, "BarFill") == nil, "no glow, no loading bar")
 	check(findByName(win.Gui, "CardClose") ~= nil, "close button present")
 end)
 
@@ -980,7 +986,7 @@ test("enter screen: pressing on the Enter button does not start a drag", functio
 	M.advance(0.1)
 	local card = placeButtonsForHitTest(win.Gui)
 	local x0 = card.Position.X.Offset
-	drag(card, 600, 370, 700, 420) -- inside the button rectangle
+	drag(card, 600, 300, 700, 340) -- inside the button rectangle
 	near(card.Position.X.Offset, x0, 0.001, "card did not move")
 end)
 
@@ -1007,22 +1013,22 @@ test("enter screen: window opens where the card was dragged", function()
 	check(win._main.Position == pos, "window opened at the dragged position")
 end)
 
-test("enter screen: key box and Verify are not drag handles; the rest of the key card is", function()
+test("enter screen: key box and Unlock are not drag handles; the rest of the key card is", function()
 	local Lib, r, gui = keyScreen()
 	enterThenKeyStage(gui)
 	local card = findByName(gui, "Loader")
 	card.AbsolutePosition = M.Vector2.new(460, 200)
-	card.AbsoluteSize = M.Vector2.new(360, 346)
+	card.AbsoluteSize = M.Vector2.new(340, 270)
 	local ui = keyUI(gui)
-	ui.box.AbsolutePosition = M.Vector2.new(488, 376)
-	ui.box.AbsoluteSize = M.Vector2.new(304, 46)
-	ui.verify.AbsolutePosition = M.Vector2.new(488, 434)
-	ui.verify.AbsoluteSize = M.Vector2.new(304, 46)
+	ui.box.AbsolutePosition = M.Vector2.new(478, 304)
+	ui.box.AbsoluteSize = M.Vector2.new(304, 40)
+	ui.verify.AbsolutePosition = M.Vector2.new(478, 354)
+	ui.verify.AbsoluteSize = M.Vector2.new(304, 38)
 	local x0 = card.Position.X.Offset
-	drag(card, 600, 390, 680, 390) -- on the key box
+	drag(card, 600, 320, 680, 320) -- on the key box
 	near(card.Position.X.Offset, x0, 0.001, "typing area does not drag")
-	drag(card, 600, 450, 680, 450) -- on Verify
-	near(card.Position.X.Offset, x0, 0.001, "Verify does not drag")
+	drag(card, 600, 370, 680, 370) -- on Unlock
+	near(card.Position.X.Offset, x0, 0.001, "Unlock does not drag")
 	drag(card, 600, 215, 640, 215) -- on the header
 	near(card.Position.X.Offset - x0, 40, 0.01, "header drags")
 end)
@@ -1052,9 +1058,9 @@ test("enter screen: stages cross-fade and the card resizes smoothly to the key s
 	findByText(gui, "Enter  ›").Activated:Fire()
 	M.advance(0.05)
 	local h1 = card.Size.Y.Offset
-	check(h1 > h0 and h1 < 346, "card height mid-tween (" .. h1 .. ")")
+	check(h1 > h0 and h1 < 270, "card height mid-tween (" .. h1 .. ")")
 	M.advance(0.5)
-	eq(card.Size.Y.Offset, 346, "card is key-stage height")
+	eq(card.Size.Y.Offset, 270, "card is key-stage height")
 	eq(findByName(gui, "KeyStage").GroupTransparency, 0, "key stage fully visible")
 end)
 
@@ -1103,7 +1109,7 @@ end)
 ----------------------------------------------------------------------
 -- 6b. Closing and hiding fold the window away (reverse of opening)
 ----------------------------------------------------------------------
-local TOPBAR_H = 44
+local TOPBAR_H = 52
 
 test("hide: collapses in two smooth phases, not instantly", function()
 	local Lib = loadLib()
@@ -1256,109 +1262,9 @@ end)
 test("image: no Image option builds no image label and keeps the letter", function()
 	local Lib = loadLib()
 	local win = Lib.CreateLib("Hub", "DarkTheme")
-	check(imageOf(win) == nil, "no image label")
+	eq(findByName(win.Gui, "LogoImage").Image, "", "no picture set")
+	eq(findByName(win.Gui, "LogoImage").ImageTransparency, 1, "picture layer invisible")
 	eq(findByName(win.Gui, "LogoText").TextTransparency, 0, "letter visible")
-end)
-
-test("image: https link is downloaded, saved under a hashed name, and shown", function()
-	local Lib = loadLib()
-	local rec = fakeExecutor(PNG)
-	local url = "https://cdn.discordapp.com/attachments/1/2/logo.png?ex=abc&is=def"
-	local win = Lib.CreateLib("Hub", "DarkTheme", { Image = url })
-	M.advance(0.5)
-	eq(rec.gets, 1, "downloaded once")
-	eq(rec.urls[1], url, "right url")
-	local names = {}
-	for path, content in pairs(rec.files) do
-		table.insert(names, path)
-		eq(content, PNG, "saved the exact bytes")
-	end
-	eq(#names, 1, "one file")
-	check(string.match(names[1], "^NovaUI/img_%x+%.png$") ~= nil, "hash-based name: " .. tostring(names[1]))
-	eq(imageOf(win).Image, "rbxasset://custom/" .. names[1], "shown via getcustomasset")
-	eq(imageOf(win).ImageTransparency, 0, "visible")
-	eq(rec.folders[1], "NovaUI", "folder created")
-	clearExecutor()
-end)
-
-test("image: second window with the same link uses the cache (no download)", function()
-	local Lib = loadLib()
-	local rec = fakeExecutor(PNG)
-	local url = "https://example.com/logo.png"
-	Lib.CreateLib("Hub", "DarkTheme", { Image = url })
-	M.advance(0.5)
-	local win2 = Lib.CreateLib("Hub", "DarkTheme", { Image = url })
-	M.advance(0.5)
-	eq(rec.gets, 1, "downloaded only once")
-	check(string.find(imageOf(win2).Image, "NovaUI/img_", 1, true) ~= nil, "second window shows it too")
-	clearExecutor()
-end)
-
-test("image: JPEG is accepted and saved as .jpg", function()
-	local Lib = loadLib()
-	local rec = fakeExecutor(JPG)
-	Lib.CreateLib("Hub", "DarkTheme", { Image = "https://example.com/a.jpg" })
-	M.advance(0.5)
-	local ok = false
-	for path in pairs(rec.files) do
-		ok = string.match(path, "%.jpg$") ~= nil
-	end
-	check(ok, "saved as .jpg")
-	clearExecutor()
-end)
-
-test("image: executor without file functions falls back to the letter and says why", function()
-	local Lib = loadLib()
-	clearExecutor()
-	M.game.HttpGet = function() error("must not be called") end
-	local win = Lib.CreateLib("Hub", "DarkTheme", { Image = "https://example.com/a.png" })
-	M.advance(0.5)
-	eq(imageOf(win).Image, "", "no image set")
-	eq(findByName(win.Gui, "LogoText").TextTransparency, 0, "letter stays")
-	check(warned("can't load images from links"), "reason warned")
-end)
-
-test("image: webp / gif / html are rejected (magic bytes), letter stays", function()
-	for label, data in pairs({ webp = "RIFF\0\0\0\0WEBPVP8 ", gif = "GIF89a" .. string.rep("z", 20), html = "<html><body>404</body></html>" }) do
-		local Lib = loadLib()
-		local rec = fakeExecutor(data)
-		local win = Lib.CreateLib("Hub", "DarkTheme", { Image = "https://example.com/x." .. label })
-		M.advance(0.5)
-		eq(imageOf(win).Image, "", label .. ": no image")
-		check(next(rec.files) == nil, label .. ": nothing written to disk")
-		check(warned("not a PNG or JPEG"), label .. ": reason warned")
-		clearExecutor()
-	end
-end)
-
-test("image: oversized download is rejected before touching disk", function()
-	local Lib = loadLib()
-	local rec = fakeExecutor("\137PNG\r\n\26\n" .. string.rep("a", 8 * 1024 * 1024))
-	local win = Lib.CreateLib("Hub", "DarkTheme", { Image = "https://example.com/huge.png" })
-	M.advance(0.5)
-	check(next(rec.files) == nil, "nothing written")
-	check(warned("too large"), "reason warned")
-	eq(imageOf(win).Image, "", "no image")
-	clearExecutor()
-end)
-
-test("image: failing HttpGet falls back to request(); both failing keeps the letter", function()
-	local Lib = loadLib()
-	local rec = fakeExecutor(nil, { fail = true })
-	_G.request = function(req)
-		return { StatusCode = 200, Body = PNG, Url = req.Url }
-	end
-	local win = Lib.CreateLib("Hub", "DarkTheme", { Image = "https://example.com/a.png" })
-	M.advance(0.5)
-	check(string.find(imageOf(win).Image, "NovaUI/img_", 1, true) ~= nil, "request() fallback worked")
-	clearExecutor()
-	local Lib2 = loadLib()
-	fakeExecutor(nil, { fail = true })
-	local win2 = Lib2.CreateLib("Hub", "DarkTheme", { Image = "https://example.com/b.png" })
-	M.advance(0.5)
-	eq(imageOf(win2).Image, "", "no image")
-	check(warned("download failed"), "download failure reported")
-	clearExecutor()
 end)
 
 test("image: unsafe or invalid sources are never fetched", function()
@@ -1376,18 +1282,6 @@ test("image: unsafe or invalid sources are never fetched", function()
 		eq(imageOf(win).Image, "", "no image for " .. tostring(bad))
 		clearExecutor()
 	end
-end)
-
-test("image: file name never contains anything from the link (path traversal)", function()
-	local Lib = loadLib()
-	local rec = fakeExecutor(PNG)
-	Lib.CreateLib("Hub", "DarkTheme", { Image = "https://x.com/../../evil/..%2f..%2fpwn.png" })
-	M.advance(0.5)
-	for path in pairs(rec.files) do
-		check(string.match(path, "^NovaUI/img_%x+%.png$") ~= nil and not string.find(path, "..", 1, true), "safe path: " .. path)
-	end
-	check(next(rec.files) ~= nil, "it still saved something")
-	clearExecutor()
 end)
 
 test("image: destroying the window before a slow download ends is clean", function()
@@ -1446,8 +1340,8 @@ test("hotkeys: every button and toggle gets a hotkey box showing None", function
 	check(chipOf(b) ~= nil and chipOf(t) ~= nil, "boxes present")
 	eq(chipOf(b).Text, "None", "button box")
 	eq(chipOf(t).Text, "None", "toggle box")
-	eq(chipOf(b).Size.X.Offset, 56, "fixed width")
-	eq(chipOf(b).Size.Y.Offset, 26, "fixed height")
+	eq(chipOf(b).Size.X.Offset, 46, "fixed width")
+	eq(chipOf(b).Size.Y.Offset, 22, "fixed height")
 end)
 
 test("hotkeys: Hotkeys=false hides all boxes; Hotkey=false removes one entirely", function()
@@ -1768,31 +1662,32 @@ test("hotkeys: key names are short and readable in the box", function()
 	end
 end)
 
-test("hotkeys: boxes fit every button style and clicking the button still works", function()
-	for _, style in ipairs({ "Default", "Pill", "Sweep", "Push", "Glow" }) do
+test("hotkeys: the button leaves room for its box, ignores a Style option, and the click still works", function()
+	for _, style in ipairs({ "Default", "Pill", "Glow" }) do
 		local _, win, tab = hkWindow()
 		local hits = 0
 		local b = tab:Button("Go", function() hits = hits + 1 end, { Style = style })
 		check(chipOf(b) ~= nil, style .. ": box present")
-		local host = findByName(b.Instance, "ButtonHost")
-		check(host ~= nil and host.Size.X.Offset == -(56 + 8), style .. ": host leaves room for the box")
-		local hit = findByName(host, "Hit")
-		check(hit ~= nil, style .. ": button built inside host")
+		local hit = findByName(b.Instance, "Hit")
+		check(hit ~= nil and hit.Size.X.Offset == -(46 + 6), style .. ": button leaves room for the box")
 		hit.Activated:Fire()
 		eq(hits, 1, style .. ": click works")
 	end
+	local _, win2, tab2 = hkWindow({ Hotkeys = false })
+	local b2 = tab2:Button("Go", function() end)
+	eq(findByName(b2.Instance, "Hit").Size.X.Offset, 0, "full width without boxes")
 end)
 
-test("hotkeys: toggle label leaves room for the box and the switch", function()
+test("hotkeys: toggle label leaves room for the box and the checkbox", function()
 	local _, win, tab = hkWindow()
 	local t = tab:Toggle("A long toggle name here", false, function() end)
 	local label = findByName(t.Instance, "Label")
-	eq(label.Size.X.Offset, -(80 + 56 + 10), "label width")
+	eq(label.Size.X.Offset, -(30 + 46 + 8), "label width")
 	local chip = chipOf(t)
-	eq(chip.Position.X.Offset, -(12 + 42 + 10), "box sits left of the switch")
+	eq(chip.Position.X.Offset, -(22 + 8), "box sits left of the checkbox")
 	local _, win2, tab2 = hkWindow({ Hotkeys = false })
 	local t2 = tab2:Toggle("x", false, function() end)
-	eq(findByName(t2.Instance, "Label").Size.X.Offset, -80, "unchanged layout without boxes")
+	eq(findByName(t2.Instance, "Label").Size.X.Offset, -30, "unchanged layout without boxes")
 end)
 
 test("hotkeys: Keybind element uses the same capture (M1/Esc cancel, clear, RightShift refused, no double fire)", function()
@@ -1841,7 +1736,7 @@ test("hotkeys: a Keybind and a button box cannot share a key at runtime", functi
 	eq(chipOf(b).Text, "Taken", "button box refused the Keybind's key")
 end)
 
-test("hotkeys: Kavo API accepts the optional opts argument", function()
+test("hotkeys: the NewButton/NewToggle API accepts the optional opts argument", function()
 	local Lib = loadLib()
 	local win = Lib.CreateLib("Hub", "DarkTheme", { Loader = false })
 	local sec = win:NewTab("T"):NewSection("S")
@@ -1852,10 +1747,10 @@ test("hotkeys: Kavo API accepts the optional opts argument", function()
 	press("J")
 	eq(hits, 1, "button")
 	eq(flips, 1, "toggle")
-	check(b:GetHotkey() == KC("H") and t:GetHotkey() == KC("J"), "GetHotkey on Kavo objects")
-	check(b:SetHotkey(KC("K")), "SetHotkey on Kavo objects")
+	check(b:GetHotkey() == KC("H") and t:GetHotkey() == KC("J"), "GetHotkey on these objects")
+	check(b:SetHotkey(KC("K")), "SetHotkey on these objects")
 	local plain = sec:NewButton("P", "info", function() end)
-	check(plain:GetHotkey() == nil, "plain Kavo calls still work and get a box")
+	check(plain:GetHotkey() == nil, "plain calls still work and get a box")
 end)
 
 test("hotkeys: destroying while binding is clean (timeout fires on a dead window)", function()
@@ -2034,13 +1929,13 @@ test("edge: the login card is kept on screen the same way", function()
 	M.advance(0.2)
 	local card = findByName(win.Gui, "Loader")
 	card.AbsolutePosition = M.Vector2.new(460, 200)
-	card.AbsoluteSize = M.Vector2.new(360, 262)
+	card.AbsoluteSize = M.Vector2.new(340, 172)
 	card.InputBegan:Fire(M.input("MouseButton1", nil, 500, 230))
 	uis().InputChanged:Fire(M.input("MouseMovement", nil, 9000, 230))
 	release()
 	M.advance(0.6)
 	local cx = centerOf(card)
-	local half = 360 / 2 * win._loaderScale.Scale
+	local half = 340 / 2 * win._loaderScale.Scale
 	check(cx + half <= M.camera.ViewportSize.X - 8 + 0.6, "card fully inside on the right")
 end)
 
@@ -2073,7 +1968,7 @@ local function clickRow(win, text)
 		return
 	end
 	local row = label
-	while row.Parent ~= page do
+	while row.Parent.Name ~= "Body" do
 		row = row.Parent
 	end
 	btnIn(row).Activated:Fire()
@@ -2091,7 +1986,7 @@ test("settings: gear button sits left of minimize and close, inside the top bar"
 	local _, win = setWin()
 	local g = gear(win)
 	check(g ~= nil, "gear exists")
-	eq(g.Position.X.Offset, -78, "left of minimize (-44)")
+	eq(g.Position.X.Offset, -82, "left of minimize (-48)")
 	check(g.Text ~= "", "has an icon")
 	check(g.Position.X.Offset < findByName(win._topBar, "Minimize").Position.X.Offset, "order")
 end)
@@ -2143,7 +2038,14 @@ test("settings: changing a colour picker recolours the live window", function()
 	S.pickers.SchemeColor:Set(c3(255, 0, 0))
 	eq(win._scheme.SchemeColor, c3(255, 0, 0), "scheme updated")
 	eq(win.Theme.Accent, c3(255, 0, 0), "theme updated")
-	eq(findByName(win._topBar, "Dot").BackgroundColor3, c3(255, 0, 0), "accent dot recoloured")
+	local function edgeStart()
+		for _, ch in ipairs(win._edge:GetChildren()) do
+			if M.classOf(ch) == "UIGradient" then
+				return ch.Color.Keypoints[1].Value
+			end
+		end
+	end
+	eq(edgeStart(), c3(255, 0, 0), "border gradient follows the accent")
 	S.pickers.Background:Set(c3(1, 2, 3))
 	eq(win._main.BackgroundColor3, c3(1, 2, 3), "window background recoloured")
 	S.pickers.TextColor:Set(c3(10, 200, 10))
@@ -2200,11 +2102,17 @@ test("settings: keep-on-screen toggle changes behaviour live; the old Centre win
 	check(not ok, "no Centre window button any more")
 end)
 
-test("settings: Kavo ChangeColor still works and goes through the same recolour", function()
+test("settings: ChangeColor still works and goes through the same recolour", function()
 	local _, win = setWin()
 	win:ChangeColor("SchemeColor", c3(5, 6, 7))
 	eq(win.Theme.Accent, c3(5, 6, 7), "theme")
-	eq(findByName(win._topBar, "Dot").BackgroundColor3, c3(5, 6, 7), "dot")
+	local edge
+	for _, ch in ipairs(win._edge:GetChildren()) do
+		if M.classOf(ch) == "UIGradient" then
+			edge = ch.Color.Keypoints[1].Value
+		end
+	end
+	eq(edge, c3(5, 6, 7), "border gradient")
 	win:ChangeColor("Nope", c3(1, 1, 1))
 end)
 
@@ -2260,306 +2168,6 @@ local function cards(win)
 end
 local function clearFs() _G.writefile, _G.readfile, _G.isfile, _G.makefolder, _G.isfolder, _G.getcustomasset, _G.request = nil, nil, nil, nil, nil, nil, nil end
 
-test("background: Pixels picture renders behind the UI, below the bars, with a dim layer", function()
-	local _, win = bgWin()
-	check(win:SetBackground({ Pixels = pixelsOf(4, 2, function(x, y) return x * 60, y * 100, 40 end) }), "accepted")
-	M.advance(0.5)
-	local backdrop = findByName(win._main, "Backdrop")
-	check(backdrop ~= nil and M.classOf(backdrop) == "CanvasGroup", "rounded backdrop")
-	eq(backdrop.ZIndex, 0, "behind everything")
-	check(findByName(backdrop, "BgPixels") ~= nil, "pixels drawn")
-	local scrim = findByName(backdrop, "Scrim")
-	near(scrim.BackgroundTransparency, 1 - 0.62, 0.02, "default dim")
-	check(findByName(win._main, "TopBar").ZIndex >= 1, "bar above backdrop")
-end)
-
-test("background: equal-colour pixels merge into runs (few instances)", function()
-	local _, win = bgWin()
-	win:SetBackground({ Pixels = pixelsOf(32, 32, function() return 10, 20, 30 end) })
-	local n = 0
-	for _, d in ipairs(win._main:GetDescendants()) do if d.Name == "Run" then n = n + 1 end end
-	eq(n, 32, "one run per row")
-end)
-
-test("background: video by asset id -> muted looping VideoFrame that plays", function()
-	local _, win = bgWin()
-	win:SetBackground({ Video = 123456 })
-	M.advance(0.3)
-	local v = findByName(win._main, "BgVideo")
-	check(v ~= nil, "VideoFrame exists")
-	eq(v.Video, "rbxassetid://123456", "asset")
-	eq(v.Looped, true, "loops")
-	eq(v.Volume, 0, "silent")
-	eq(v.Playing, true, "playing")
-end)
-
-test("background: video link without executor file access fails softly and says why", function()
-	clearFs()
-	local _, win = bgWin()
-	win:SetBackground({ Video = "https://example.com/a.mp4" })
-	M.advance(0.5)
-	check(findByName(win._main, "BgVideo") == nil, "no video")
-	check(win:GetBackground().Status:find("failed", 1, true), "status failed")
-	check(#M.errors == 0, "no errors")
-end)
-
-test("background: video link downloads once, validates magic bytes, caches", function()
-	local _, win = bgWin()
-	local rec = fakeExecutor("\26\69\223\163" .. string.rep("x", 100))
-	win:SetBackground({ Video = "https://example.com/clip.webm" })
-	M.advance(0.5)
-	local v = findByName(win._main, "BgVideo")
-	check(v ~= nil and v.Video:find("rbxasset://custom/NovaUI/vid_", 1, true), "plays the saved file")
-	eq(rec.gets, 1, "one download")
-	win:SetBackground({ Video = "https://example.com/clip.webm" })
-	M.advance(0.5)
-	eq(rec.gets, 1, "second time from disk cache")
-	clearExecutor()
-	local _, win2 = bgWin()
-	local rec2 = fakeExecutor("0000ftyp" .. string.rep("x", 50))
-	win2:SetBackground({ Video = "https://example.com/b" })
-	M.advance(0.5)
-	check(findByName(win2._main, "BgVideo") ~= nil, "mp4 accepted")
-	clearExecutor()
-	local _, win3 = bgWin()
-	fakeExecutor("<html>not a video</html>")
-	win3:SetBackground({ Video = "https://example.com/c" })
-	M.advance(0.5)
-	check(findByName(win3._main, "BgVideo") == nil, "html rejected")
-	clearExecutor()
-end)
-
-test("background: hostile or malformed sources are refused without errors", function()
-	local _, win = bgWin()
-	for _, bad in ipairs({ "javascript:alert(1)", "file:///etc/passwd", "ftp://x/y.mp4", "http://a b", "", -5, 1.5, "../../x" }) do
-		win:SetBackground({ Video = bad })
-		M.advance(0.2)
-		check(findByName(win._main, "BgVideo") == nil, "refused: " .. tostring(bad))
-	end
-	check(not win:SetBackground({ Pixels = { W = 2, H = 2, Data = "abc" } }), "bad pixels refused")
-	check(not win:SetBackground({}), "empty spec refused")
-	check(not win:SetBackground("plain"), "ambiguous string refused")
-	check(win:SetBackground("https://x.com/a.png") ~= nil, "extension picks the type")
-	check(#M.errors == 0, "no errors")
-end)
-
-test("background: replacing or removing while a download is pending drops the late result", function()
-	local _, win = bgWin()
-	local rec = fakeExecutor("\26\69\223\163" .. string.rep("x", 10), { wait = 1 })
-	win:SetBackground({ Video = "https://example.com/slow.webm" })
-	M.advance(0.3)
-	win:ClearBackground()
-	M.advance(2)
-	check(findByName(win._main, "BgVideo") == nil, "late video ignored after clear")
-	win:SetBackground({ Video = "https://example.com/slow2.webm" })
-	win:SetBackground({ Pixels = pixelsOf(2, 2, function() return 1, 2, 3 end) })
-	M.advance(2)
-	check(findByName(win._main, "BgVideo") == nil, "late video ignored after replace")
-	check(findByName(win._main, "BgPixels") ~= nil, "replacement stays")
-	clearExecutor()
-end)
-
-test("background: Dim and Glass are clamped; cards turn see-through and come back solid", function()
-	local _, win = bgWin()
-	win:SetBackground({ Pixels = pixelsOf(2, 2, function() return 200, 0, 0 end), Dim = 0, Glass = 5 })
-	M.advance(0.6)
-	local bg = win:GetBackground()
-	check(bg.Dim >= 0.35 - 1e-9, "dim never below minimum")
-	check(bg.Glass <= 0.40 + 1e-9, "glass never above maximum")
-	local some = 0
-	for _, c in ipairs(cards(win)) do
-		if c.BackgroundTransparency > 0.001 then some = some + 1 end
-	end
-	check(some > 0, "cards are see-through")
-	win:SetBackgroundLevels(2, nil)
-	eq(win:GetBackground().Dim, 0.95, "dim max")
-	win:ClearBackground()
-	M.advance(0.6)
-	for _, c in ipairs(cards(win)) do
-		near(c.BackgroundTransparency, 0, 0.001, "solid again")
-	end
-	near(findByName(win._main, "Scrim").BackgroundTransparency, 1, 0.001, "scrim gone")
-	check(findByName(win._main, "BgPixels") == nil, "media removed")
-	eq(win:GetBackground(), nil, "no background")
-end)
-
-test("background: text stays readable on the WORST footage on every theme, even at extreme settings", function()
-	for name in pairs({ DarkTheme = 1, LightTheme = 1, GrapeTheme = 1, BloodTheme = 1, Ocean = 1, Midnight = 1, Sentinel = 1, Synapse = 1 }) do
-		for _, lv in ipairs({ { 0, 1 }, { 0.35, 0.4 }, { 0.62, 0.2 }, { 0.95, 0 } }) do
-			local Lib = loadLib()
-			local win = Lib.CreateLib("T", name, { Loader = false })
-			win:NewTab("x")
-			win:SetVisible(true)
-			win:SetBackground({ Pixels = pixelsOf(2, 2, function() return 128, 128, 128 end), Dim = lv[1], Glass = lv[2] })
-			local bg, th = win:GetBackground(), win.Theme
-			local worst = (0.2126 * th.Text.R + 0.7152 * th.Text.G + 0.0722 * th.Text.B) > 0.5 and M.Color3.new(1, 1, 1) or M.Color3.new(0, 0, 0)
-			local card = lerpC(lerpC(worst, th.Background, bg.Dim), th.Element, 1 - bg.Glass)
-			local ratio = Lib.__test.contrastRatio(th.Text, card)
-			check(ratio >= 4.5 - 0.01, string.format("%s dim=%.2f glass=%.2f -> %.2f", name, lv[1], lv[2], ratio))
-		end
-	end
-end)
-
-test("background: rows added after the background was set also become glass", function()
-	local _, win, tab = bgWin()
-	win:SetBackground({ Pixels = pixelsOf(2, 2, function() return 9, 9, 9 end) })
-	M.advance(0.5)
-	local btn = tab:Button("Late", function() end)
-	M.advance(0.6)
-	local hit = findByName(btn.Instance, "Hit")
-	check(hit.BackgroundTransparency > 0.001, "late button is glass")
-end)
-
-test("background: recolouring the theme keeps scrim in sync and readable", function()
-	local _, win = bgWin()
-	win:SetBackground({ Pixels = pixelsOf(2, 2, function() return 9, 9, 9 end) })
-	win:ChangeColor("Background", c3(40, 0, 60))
-	eq(findByName(win._main, "Scrim").BackgroundColor3, c3(40, 0, 60), "scrim follows")
-	win:ChangeColor("TextColor", c3(250, 250, 250))
-	win:ChangeColor("ElementColor", c3(240, 240, 240)) -- would be unreadable on glass
-	check(win:GetBackground().Glass < 0.2, "glass reduced so text stays legible")
-end)
-
-test("match: Pixels background tints cards by the colour behind them, text stays readable", function()
-	local Lib, win, tab = bgWin()
-	local px = pixelsOf(2, 1, function(x) if x == 0 then return 255, 0, 0 else return 0, 0, 255 end end)
-	win:SetBackground({ Pixels = px, Match = true })
-	local main = win._main
-	main.AbsolutePosition, main.AbsoluteSize = M.Vector2.new(0, 0), M.Vector2.new(580, 380)
-	win:_matchGather()
-	local left, right
-	for _, c in ipairs(cards(win)) do
-		c.AbsoluteSize = M.Vector2.new(100, 30)
-		c.AbsolutePosition = M.Vector2.new(left == nil and 40 or 440, 100)
-		if left == nil then left = c else right = right or c end
-	end
-	check(left and right, "have two cards")
-	M.advance(0.5)
-	M.input("MouseMovement", nil, 1, 1)
-	_G.__hb = true
-	M.services.RunService.Heartbeat:Fire(0.3)
-	M.advance(0.6)
-	local l, r = left.BackgroundColor3, right.BackgroundColor3
-	check(l.R > l.B, "card over red turns reddish")
-	check(r.B > r.R, "card over blue turns bluish")
-	for _, c in ipairs({ left, right }) do
-		check(Lib.__test.contrastRatio(win.Theme.Text, c.BackgroundColor3) >= 4.5 - 0.01, "text still readable on tinted card")
-	end
-end)
-
-test("match: turning it off restores the exact theme colours", function()
-	local _, win = bgWin()
-	win:SetBackground({ Pixels = pixelsOf(2, 1, function() return 255, 0, 0 end), Match = true })
-	win._main.AbsoluteSize = M.Vector2.new(580, 380)
-	M.services.RunService.Heartbeat:Fire(0.3)
-	M.advance(0.6)
-	check(win:SetBackgroundMatch(false), "off")
-	M.advance(0.6)
-	for _, c in ipairs(cards(win)) do
-		if c.BackgroundTransparency < 1 then
-			eq(c.BackgroundColor3, win.Theme.Element, "restored")
-		end
-	end
-end)
-
-test("match: refused without a colour map (video / web image), accepted with one", function()
-	local _, win = bgWin()
-	win:SetBackground({ Video = 555 })
-	check(not win:SetBackgroundMatch(true), "no map -> refused")
-	eq(win:GetBackground().Match, false, "still off")
-	local map = { Cols = 2, Rows = 1, Interval = 1, Frames = { hex6(255, 0, 0) .. hex6(0, 255, 0), hex6(0, 0, 255) .. hex6(255, 255, 0) } }
-	win:SetBackground({ Video = 555, ColorMap = map, Match = true })
-	eq(win:GetBackground().Match, true, "on with map")
-end)
-
-test("match: a video colour map follows the video's time position", function()
-	local _, win = bgWin()
-	local map = { Cols = 1, Rows = 1, Interval = 1, Frames = { hex6(255, 0, 0), hex6(0, 255, 0) } }
-	win:SetBackground({ Video = 555, ColorMap = map, Match = true })
-	local main = win._main
-	main.AbsolutePosition, main.AbsoluteSize = M.Vector2.new(0, 0), M.Vector2.new(580, 380)
-	local c = cards(win)[1]
-	c.AbsoluteSize, c.AbsolutePosition = M.Vector2.new(100, 30), M.Vector2.new(100, 100)
-	local v = findByName(win._main, "BgVideo")
-	v.TimePosition = 0.2
-	M.services.RunService.Heartbeat:Fire(0.3); M.advance(0.5)
-	local a = c.BackgroundColor3
-	v.TimePosition = 1.2
-	M.services.RunService.Heartbeat:Fire(0.3); M.advance(0.5)
-	local b = c.BackgroundColor3
-	check(a.R > a.G and b.G > b.R, "red frame then green frame")
-end)
-
-test("match: invalid colour maps are rejected with a warning, background still shows", function()
-	local _, win = bgWin()
-	local bad = { Cols = 2, Rows = 2, Interval = 1, Frames = { "ff00ff" } }
-	check(win:SetBackground({ Video = 5, ColorMap = bad, Match = true }), "still accepted")
-	eq(win:GetBackground().HasColorMap, false, "map ignored")
-	check(warned("ColorMap"), "warned")
-	for _, b in ipairs({ { Cols = 0, Rows = 1, Frames = { "" } }, { Cols = 1, Rows = 1, Frames = { "zzzzzz" } }, { Cols = 1, Rows = 1, Interval = -1, Frames = { "ffffff" } }, { Cols = 99, Rows = 1, Frames = { string.rep("f", 594) } } }) do
-		win:SetBackground({ Video = 5, ColorMap = b })
-		eq(win:GetBackground().HasColorMap, false, "rejected")
-	end
-end)
-
-test("match: does nothing while hidden, and a destroyed window ignores late heartbeats", function()
-	local _, win = bgWin()
-	win:SetBackground({ Pixels = pixelsOf(2, 1, function() return 255, 0, 0 end), Match = true })
-	win._main.AbsoluteSize = M.Vector2.new(580, 380)
-	win:SetVisible(false)
-	M.advance(0.6)
-	M.services.RunService.Heartbeat:Fire(0.3)
-	win:Destroy()
-	M.advance(1)
-	M.services.RunService.Heartbeat:Fire(0.3)
-	check(#M.errors == 0, "clean")
-end)
-
-test("background: settings controls drive it (dim slider, remove button, status)", function()
-	local _, win = bgWin()
-	win:SetBackground({ Pixels = pixelsOf(2, 2, function() return 9, 9, 9 end) })
-	win:SetSettingsOpen(true)
-	local S = win._settings
-	check(S.bgDim ~= nil and S.bgGlass ~= nil and S.bgMatch ~= nil, "controls exist")
-	S.bgDim:Set(80)
-	near(win:GetBackground().Dim, 0.8, 0.001, "slider sets dim")
-	S.bgMatch:Set(true)
-	eq(win:GetBackground().Match, true, "match on (pixels carry colours)")
-	win:SetBackground({ Video = 9 })
-	S.bgMatch:Set(true)
-	eq(win:GetBackground().Match, false, "video without map: refused, switch snaps back")
-	clickRow(win, "Remove background")
-	eq(win:GetBackground(), nil, "removed")
-end)
-
-test("background: typing a source in settings loads it; bad input shows a message, no crash", function()
-	local _, win = bgWin()
-	win:SetSettingsOpen(true)
-	local S = win._settings
-	local function type_(text)
-		for _, d in ipairs(S.bgSource.Instance:GetDescendants()) do
-			if M.classOf(d) == "TextBox" then d.Text = text; d.FocusLost:Fire(true) end
-		end
-	end
-	type_("777")
-	M.advance(0.3)
-	eq(findByName(win._main, "BgVideo").Video, "rbxassetid://777", "video from typed id")
-	type_("not a link")
-	M.advance(0.3)
-	check(findByName(win._main, "BgVideo") == nil, "replaced by failed load, no stale video")
-	check(#M.errors == 0, "no errors")
-end)
-
-test("background: Background window option works at creation and with the Kavo API", function()
-	local Lib = loadLib()
-	local win = Lib.CreateLib("T", "DarkTheme", { Loader = false, Background = { Video = 42 } })
-	win:NewTab("x")
-	win:SetVisible(true)
-	M.advance(0.4)
-	check(findByName(win._main, "BgVideo") ~= nil, "created with the window")
-	check(#M.errors == 0, "clean")
-end)
-
 ----------------------------------------------------------------------
 -- 6d. Image alternatives that need no downloads (Pixels, rbxthumb, fallback list) + tool fixtures
 ----------------------------------------------------------------------
@@ -2571,22 +2179,6 @@ local function logoWin(img)
 	M.advance(0.6)
 	return Lib, win
 end
-
-test("image alt: Pixels logo (made by the tool) shows with no executor and no download", function()
-	clearExecutor()
-	local _, win = logoWin({ Pixels = fixture("red_pixels.lua") })
-	local logo = findByName(win.Gui, "LogoPixels")
-	check(logo ~= nil and M.classOf(logo) == "CanvasGroup", "pixel logo exists")
-	near(logo.GroupTransparency, 0, 0.01, "faded in")
-	check(findByName(logo, "Run") ~= nil, "drawn")
-	check(#M.errors == 0, "clean")
-end)
-
-test("image alt: bad Pixels warn and keep the letter logo", function()
-	local _, win = logoWin({ Pixels = { W = 2, H = 2, Data = "xyz" } })
-	check(findByName(win.Gui, "LogoPixels") == nil, "nothing drawn")
-	check(warned("Pixels"), "warned")
-end)
 
 test("image alt: avatar / game / group / asset thumbnails need no executor", function()
 	clearExecutor()
@@ -2602,17 +2194,6 @@ test("image alt: avatar / game / group / asset thumbnails need no executor", fun
 	eq(findByName(bad2.Gui, "LogoImage").Image, "", "non-number refused")
 end)
 
-test("image alt: fallback list tries each entry until one works", function()
-	clearExecutor()
-	local _, win = logoWin({ "https://example.com/dead.png", { Pixels = { W = 1, H = 1, Data = "zzzzzz" } }, 777 })
-	eq(findByName(win.Gui, "LogoImage").Image, "rbxassetid://777", "third entry used")
-	local _, none = logoWin({ "https://example.com/a.png", "nope" })
-	eq(findByName(none.Gui, "LogoImage").Image, "", "all failed: letter stays")
-	check(warned("Image"), "warned once")
-	local _, empty = logoWin({})
-	check(#M.errors == 0, "empty list is harmless")
-end)
-
 test("image alt: rbxthumb strings pass, look-alikes and injections do not", function()
 	clearExecutor()
 	local _, ok = logoWin("rbxthumb://type=Asset&id=123&w=150&h=150")
@@ -2623,28 +2204,8 @@ test("image alt: rbxthumb strings pass, look-alikes and injections do not", func
 	end
 end)
 
-test("image alt: background Image accepts a thumbnail, and says to use Pixels for embedded pictures", function()
-	local _, win = bgWin()
-	win:SetBackground({ Image = { Game = 9 } })
-	M.advance(0.3)
-	check(findByName(win._main, "BgImage").Image:find("GameIcon", 1, true), "thumb background")
-	win:SetBackground({ Image = { Pixels = fixture("red_pixels.lua") } })
-	M.advance(0.3)
-	check(win:GetBackground().Status:find("Pixels", 1, true), "helpful message")
-end)
-
-test("tool fixtures: tool-made pixels and colour map work as a background with matching", function()
-	local _, win = bgWin()
-	check(win:SetBackground({ Pixels = fixture("red_pixels.lua"), Match = true }), "pixels from tool")
-	eq(win:GetBackground().Match, true, "pixels carry their own colours")
-	local map = fixture("two_frame_map.lua")
-	check(win:SetBackground({ Video = 5, ColorMap = map, Match = true }), "map from tool")
-	eq(win:GetBackground().HasColorMap, true, "map accepted")
-	eq(win:GetBackground().Match, true, "matching on")
-end)
-
 ----------------------------------------------------------------------
--- 7. Regression: the Kavo-style example and native API from the repo
+-- 7. Regression: the examples and native API from the repo
 ----------------------------------------------------------------------
 local function runExample(file, expectReturn)
 	local Lib = loadLib()
@@ -2661,7 +2222,7 @@ local function runExample(file, expectReturn)
 	return Lib
 end
 
-test("regression: example.lua (Kavo API) runs unchanged and survives clicking everything", function()
+test("regression: example.lua runs unchanged and survives clicking everything", function()
 	runExample("example.lua")
 	local gui = currentGui()
 	check(gui ~= nil, "window built")
@@ -2703,12 +2264,6 @@ test("example_keysystem.lua: locked until hello123, then builds its tabs", funct
 	check(findByText(gui, "Hello") ~= nil, "tabs/buttons built after the right key")
 end)
 
-test("example_background.lua runs and builds its tab", function()
-	runExample("example_background.lua")
-	check(#M.errors == 0, "no errors")
-	check(findByName(currentGui(), "LogoImage") ~= nil, "avatar logo slot built")
-end)
-
 test("regression: example_native.lua runs unchanged", function()
 	local Lib = loadLib()
 	-- it requires a ModuleScript: serve the library through game:GetService("ReplicatedStorage")
@@ -2728,8 +2283,11 @@ test("regression: example_native.lua runs unchanged", function()
 	M.advance(4)
 	local nav
 	for _, d in ipairs(gui:GetDescendants()) do
-		if M.classOf(d) == "TextButton" and string.find(M.propsOf(d).Text or "", "Open settings tab", 1, true) then
+		if string.find(M.propsOf(d).Text or "", "Open settings tab", 1, true) then
 			nav = d
+			while M.classOf(nav) ~= "TextButton" do
+				nav = nav.Parent
+			end
 		end
 	end
 	check(nav ~= nil, "nav button present")
@@ -2738,7 +2296,7 @@ test("regression: example_native.lua runs unchanged", function()
 	_G.require = nil
 end)
 
-test("regression: Kavo API surface still complete", function()
+test("regression: simple API surface still complete", function()
 	local Lib = loadLib()
 	local win = Lib.CreateLib("Hub", "Ocean", { Loader = false })
 	local tab = win:NewTab("T")
@@ -2816,145 +2374,7 @@ local function fullExec(broken)
 end
 
 -- executor blame ---------------------------------------------------------------------------------
-test("blame: missing getcustomasset is reported as an executor gap, not a library error", function()
-	fullExec({ getcustomasset = "missing" })
-	local Lib = loadLib()
-	local win = Lib.new({ Loader = false })
-	win:Tab("Main")
-	win:SetVisible(true)
-	win:SetBackground("intro.webm")
-	M.advance(0.5)
-	check(win._bg.status:find("getcustomasset", 1, true), "status names the function: " .. tostring(win._bg.status))
-	check(win._bg.status:find("asset id", 1, true), "suggests an alternative")
-	wipeExec()
-end)
-
 -- folder backgrounds -----------------------------------------------------------------------------
-test("folder: a bare file name resolves from workspace/NovaUI/backgrounds", function()
-	local ex = fullExec()
-	ex.fs["NovaUI/backgrounds/intro.webm"] = "\26\69\223\163xxxx"
-	local Lib = loadLib()
-	local win = Lib.new({ Loader = false })
-	win:Tab("Main")
-	win:SetVisible(true)
-	M.advance(0.6)
-	win:SetBackground({ Video = "intro.webm" })
-	M.advance(0.5)
-	eq(win._bg.status, "ready", "ready")
-	eq(win._bg.source, "NovaUI/backgrounds/intro.webm", "stored with its full path")
-	eq(win._bg.asset, "rbxasset://custom/NovaUI/backgrounds/intro.webm", "asset from getcustomasset")
-	check(win._bgVideo ~= nil, "video frame created")
-	wipeExec()
-end)
-
-test("folder: a string with a known extension is enough; images work the same way", function()
-	local ex = fullExec()
-	ex.fs["NovaUI/backgrounds/wall.png"] = PNG
-	local Lib = loadLib()
-	local win = Lib.new({ Loader = false })
-	win:Tab("Main")
-	win:SetVisible(true)
-	win:SetBackground("wall.png")
-	M.advance(0.5)
-	eq(win._bg.kind, "image", "image")
-	eq(win._bg.status, "ready", "ready")
-	wipeExec()
-end)
-
-test("folder: a missing file says where to put it", function()
-	fullExec()
-	local Lib = loadLib()
-	local win = Lib.new({ Loader = false })
-	win:Tab("Main")
-	win:SetVisible(true)
-	win:SetBackground({ Video = "nothing.webm" })
-	M.advance(0.5)
-	check(win._bg.status:find("file not found", 1, true) and win._bg.status:find("NovaUI/backgrounds", 1, true), win._bg.status)
-	wipeExec()
-end)
-
-test("folder: path tricks are not treated as folder files", function()
-	local ex = fullExec()
-	ex.fs["secret.webm"] = "x"
-	local Lib = loadLib()
-	local win = Lib.new({ Loader = false })
-	win:Tab("Main")
-	win:SetVisible(true)
-	for _, bad in ipairs({ "../secret.webm", "NovaUI/backgrounds/../../secret.webm", "a/b.webm", "C:\\x.webm", "..webm", "x..y.webm", "NovaUI/backgrounds/sub/a.webm", "name;rm.webm" }) do
-		win:SetBackground({ Video = bad })
-		M.advance(0.3)
-		check(win._bg.status ~= "ready", "refused: " .. bad .. " -> " .. tostring(win._bg.status))
-	end
-	wipeExec()
-end)
-
-test("folder: wrong kind of file for the slot is explained", function()
-	local ex = fullExec()
-	ex.fs["NovaUI/backgrounds/a.png"] = PNG
-	local Lib = loadLib()
-	local win = Lib.new({ Loader = false })
-	win:Tab("Main")
-	win:SetVisible(true)
-	win:SetBackground({ Video = "a.png" })
-	M.advance(0.3)
-	check(win._bg.status:find("image, not a video", 1, true), win._bg.status)
-	wipeExec()
-end)
-
-test("folder: the settings picker lists only usable files (also with backslash paths) and uses them", function()
-	local ex = fullExec()
-	ex.fs["NovaUI/backgrounds/zeta.webm"] = "x"
-	ex.fs["NovaUI/backgrounds/Alpha.png"] = PNG
-	ex.fs["NovaUI/backgrounds/notes.txt"] = "x"
-	ex.fs["NovaUI/backgrounds/bad;name.webm"] = "x"
-	local _, win = setWin()
-	win:SetSettingsOpen(true)
-	local S = win._settings
-	check(ex.folders["NovaUI/backgrounds"], "folder created for the user")
-	check(optionByText(S.page, "Alpha.png") ~= nil and optionByText(S.page, "zeta.webm") ~= nil, "usable files listed")
-	check(optionByText(S.page, "notes.txt") == nil, "txt hidden")
-	check(optionByText(S.page, "bad;name.webm") == nil, "unsafe name hidden")
-	optionByText(S.page, "Alpha.png").Activated:Fire()
-	M.advance(0.5)
-	eq(win._bg.source, "NovaUI/backgrounds/Alpha.png", "picked file is the background")
-	wipeExec()
-end)
-
-test("folder: new files show up after Refresh files; an executor without listfiles says to type the name", function()
-	local ex = fullExec()
-	local _, win = setWin()
-	win:SetSettingsOpen(true)
-	check(optionByText(win._settings.page, "new.png") == nil, "not yet")
-	ex.fs["NovaUI/backgrounds/new.png"] = PNG
-	clickRow(win, "Refresh files")
-	check(optionByText(win._settings.page, "new.png") ~= nil, "listed after refresh")
-	fullExec({ listfiles = "missing" })
-	local _, win2 = setWin()
-	win2:SetSettingsOpen(true)
-	local found = false
-	for _, d in ipairs(win2._settings.page:GetDescendants()) do
-		if type(M.propsOf(d).Text) == "string" and M.propsOf(d).Text:find("type the file name in Source", 1, true) then found = true end
-	end
-	check(found, "explains the alternative")
-	wipeExec()
-end)
-
-test("folder: a video Roblox has not loaded after 10 s gets a plain-words note", function()
-	local ex = fullExec()
-	ex.fs["NovaUI/backgrounds/slow.webm"] = "\26\69\223\163xxxx"
-	local Lib = loadLib()
-	local win = Lib.new({ Loader = false })
-	win:Tab("Main")
-	win:SetVisible(true)
-	win:SetBackground({ Video = "slow.webm" })
-	M.advance(0.5)
-	win._bgVideo.IsLoaded = false
-	M.advance(11)
-	check(win._bg.note and win._bg.note:find("webm", 1, true), "note set")
-	check(warned("has not loaded this video"), "console hint")
-	wipeExec()
-end)
-
 test("unc_test.lua: the standalone script loads the library and prints the report (and blames the executor when it cannot)", function()
 	local ex = fullExec()
 	local script = readFile(SRC_DIR .. "/unc_test.lua")
@@ -3103,11 +2523,11 @@ test("unc: only the file type that is refused fails (webm refused, png fine)", f
 	for _, r in ipairs(report.Results) do st[r.Name] = r.Status end
 	eq(st["getcustomasset (png)"], "PASS", "png ok")
 	eq(st["getcustomasset (webm)"], "FAIL", "webm refused")
-	local limited = false
+	local logoOk
 	for _, f in ipairs(report.Features) do
-		if f.Name:find("Backgrounds from the NovaUI/backgrounds folder", 1, true) and not f.Ok then limited = true end
+		if f.Name:find("Logo from a png in workspace/NovaUI", 1, true) then logoOk = f.Ok end
 	end
-	check(limited, "the folder-background feature is reported as limited")
+	check(logoOk == true, "a refused webm does not limit the png logo feature")
 	wipeExec()
 end)
 
@@ -3136,335 +2556,6 @@ test("unc: the settings button runs the check and shows the summary", function()
 end)
 
 ----------------------------------------------------------------------
--- 9. Round 4: colour-map sidecar files (intro.webm + intro.map.txt) read without loadstring
-----------------------------------------------------------------------
-local VID = "\26\69\223\163xxxx"
-local SIDECAR = readFile(FIXDIR .. "two_frame_map.map.txt") -- real output of tools/novaui_tool.py (red, then blue)
-local GREEN_MAP = "NVMAP1 cols=1 rows=1 interval=1.0000\n00ff00\n"
-
-local function pageHas(win, part)
-	for _, d in ipairs(win._settings.page:GetDescendants()) do
-		if type(M.propsOf(d).Text) == "string" and M.propsOf(d).Text:find(part, 1, true) then
-			return true
-		end
-	end
-	return false
-end
-
--- a window with the given files in workspace/NovaUI/backgrounds (name -> data)
-local function folderBgWin(files, broken)
-	local ex = fullExec(broken)
-	for name, data in pairs(files) do
-		ex.fs["NovaUI/backgrounds/" .. name] = data
-	end
-	local Lib, win = bgWin()
-	return ex, win, Lib
-end
-
-local function pickFile(win, name)
-	local opt = optionByText(win._settings.page, name)
-	assert(opt, "not listed in the picker: " .. name)
-	opt.Activated:Fire()
-	M.advance(0.5)
-end
-
-test("sidecar: the tool's text map is read (no loadstring) and equals the Lua-format map", function()
-	local Lib = loadLib()
-	local saved, used = _G.loadstring, false
-	_G.loadstring = function() used = true end
-	local map, why = Lib.ParseColorMap(SIDECAR)
-	_G.loadstring = saved
-	check(map ~= nil, tostring(why))
-	check(not used, "loadstring was not used")
-	local lua = fixture("two_frame_map.lua")
-	eq(map.Cols, lua.Cols, "cols")
-	eq(map.Rows, lua.Rows, "rows")
-	eq(map.Interval, lua.Interval, "interval")
-	eq(#map.Frames, #lua.Frames, "frame count")
-	eq(map.Frames[1], lua.Frames[1], "frame 1")
-	eq(map.Frames[2], lua.Frames[2], "frame 2")
-end)
-
-test("sidecar: the parser never turns file text into code (source check)", function()
-	local a = srcText:find("-- Text colour maps", 1, true)
-	local b = a and srcText:find("-- Pixels = { W, H, Data", a, true)
-	check(a and b and b > a, "section found")
-	local section = srcText:sub(a, b):gsub("%-%-[^\n]*", "") -- comments may say the word; code may not use it
-	for _, bad in ipairs({ "loadstring", "load(", "require(", "getfenv", "setfenv", "HttpGet", "dofile" }) do
-		check(not section:find(bad, 1, true), "section does not contain " .. bad)
-	end
-end)
-
-test("sidecar: Windows line endings, a BOM, comments, blank lines, capitals, spaces and unknown keys are fine", function()
-	local Lib = loadLib()
-	local map, why = Lib.ParseColorMap("\239\187\191# made by hand\r\n\r\nNVMAP1 cols=1 rows=1 future=7\r\nFF0000\r\n  00ff00  \r\n\r\n")
-	check(map ~= nil, tostring(why))
-	eq(#map.Frames, 2, "two frames")
-	eq(map.Frames[1], "FF0000", "capitals kept")
-	eq(map.Frames[2], "00ff00", "spaces trimmed")
-	eq(map.Interval, nil, "interval is optional")
-	local map2 = Lib.ParseColorMap("NVMAP1 cols=1 rows=1 interval=2.5\nffffff")
-	eq(map2.Interval, 2.5, "interval read")
-	eq(#Lib.ParseColorMap("NVMAP1 cols=1 rows=1\n" .. string.rep("ffffff\n", 4000)).Frames, 4000, "4000 frames are the limit and accepted")
-end)
-
-test("sidecar: broken text maps are refused with the reason in plain words", function()
-	local Lib = loadLib()
-	local cases = {
-		{ "", "empty" }, { "  \n\n", "empty" }, { "# only a comment", "empty" },
-		{ "hello", "NVMAP1" }, { "NVMAP12 cols=1 rows=1\nffffff", "NVMAP1" },
-		{ "NVMAP1", "cols= and rows=" }, { "NVMAP1 cols=2\nffffff", "cols= and rows=" },
-		{ "NVMAP1 cols=0 rows=1\nffffff", "1 to 64" }, { "NVMAP1 cols=65 rows=1\nffffff", "1 to 64" },
-		{ "NVMAP1 cols=1.5 rows=1\nffffff", "1 to 64" }, { "NVMAP1 cols=0x2 rows=1\nffffff", "cols= and rows=" },
-		{ "NVMAP1 cols=1 rows=1 interval=0\nffffff", "interval" }, { "NVMAP1 cols=1 rows=1 interval=abc\nffffff", "interval" },
-		{ "NVMAP1 cols=1 rows=1\nfff", "frame 1 has 3 characters, expected 6" },
-		{ "NVMAP1 cols=2 rows=1\nffffffffffff\nffffff", "frame 2 has 6 characters, expected 12" },
-		{ "NVMAP1 cols=1 rows=1\nffffff\nzzzzzz", "frame 2 has characters that are not hex digits" },
-		{ "NVMAP1 cols=1 rows=1\n", "no frames" },
-		{ "NVMAP1 cols=1 rows=1\n" .. string.rep("ffffff\n", 4001), "more than 4000 frames" },
-		{ "NVMAP1 cols=64 rows=64\n" .. string.rep("f", 2000001), "2 MB" },
-	}
-	for _, c in ipairs(cases) do
-		local map, why = Lib.ParseColorMap(c[1])
-		check(map == nil, "refused: " .. c[2])
-		has(why, c[2], "reason for " .. c[2])
-	end
-	for _, notText in ipairs({ 5, true, {}, false }) do
-		local map, why = Lib.ParseColorMap(notText)
-		check(map == nil and why ~= nil, "non-text refused: " .. tostring(notText))
-	end
-	local map = Lib.ParseColorMap(nil)
-	eq(map, nil, "nil refused")
-end)
-
-test("sidecar: intro.map.txt next to intro.webm is its colour map, and Match colours follows the video", function()
-	local _, win = folderBgWin({ ["intro.webm"] = VID, ["intro.map.txt"] = SIDECAR })
-	check(win:SetBackground({ Video = "intro.webm" }), "accepted")
-	M.advance(0.5)
-	local bg = win:GetBackground()
-	eq(bg.Status, "ready", "video ready")
-	eq(bg.HasColorMap, true, "map found")
-	eq(bg.MapFile, "intro.map.txt", "map file named")
-	check(win:SetBackgroundMatch(true), "match accepted")
-	local main = win._main
-	main.AbsolutePosition, main.AbsoluteSize = M.Vector2.new(0, 0), M.Vector2.new(580, 380)
-	local c = cards(win)[1]
-	c.AbsoluteSize, c.AbsolutePosition = M.Vector2.new(100, 30), M.Vector2.new(100, 100)
-	local v = findByName(win._main, "BgVideo")
-	v.TimePosition = 0.2
-	M.services.RunService.Heartbeat:Fire(0.3); M.advance(0.5)
-	local a = c.BackgroundColor3
-	v.TimePosition = 1.2
-	M.services.RunService.Heartbeat:Fire(0.3); M.advance(0.5)
-	local b = c.BackgroundColor3
-	check(a.R > a.B and b.B > b.R, "first second red, second blue")
-	wipeExec()
-end)
-
-test("sidecar: SetBackground({ Video = 'intro.webm', Match = true }) (the README example) turns matching on by itself", function()
-	local _, win, Lib = folderBgWin({ ["intro.webm"] = VID, ["intro.map.txt"] = SIDECAR })
-	win:SetBackground({ Video = "intro.webm", Match = true })
-	M.advance(0.5)
-	eq(win:GetBackground().Match, true, "match on")
-	eq(win:GetBackground().HasColorMap, true, "from the sidecar")
-	-- and Library.ParseColorMap(readfile(...)) is the other documented route for ids
-	local map = Lib.ParseColorMap(readFile(FIXDIR .. "two_frame_map.map.txt"))
-	win:SetBackground({ Video = 777, ColorMap = map, Match = true })
-	eq(win:GetBackground().Match, true, "ParseColorMap result accepted as ColorMap")
-	eq(win:GetBackground().MapFile, nil, "not a file")
-	wipeExec()
-end)
-
-test("sidecar: works for pictures too, and for names with dots, spaces and brackets", function()
-	local _, win = folderBgWin({ ["wall.png"] = PNG, ["wall.map.txt"] = GREEN_MAP, ["my clip (1).v2.webm"] = VID, ["my clip (1).v2.map.txt"] = SIDECAR })
-	win:SetBackground({ Image = "wall.png" })
-	M.advance(0.5)
-	eq(win:GetBackground().Type, "image", "image")
-	eq(win:GetBackground().MapFile, "wall.map.txt", "picture map")
-	win:SetBackground({ Video = "my clip (1).v2.webm" })
-	M.advance(0.5)
-	eq(win:GetBackground().MapFile, "my clip (1).v2.map.txt", "name with dots, spaces and brackets")
-	wipeExec()
-end)
-
-test("folder: typing a missing file name shows the real error, not a stuck 'Loading...' note", function()
-	local _, win = folderBgWin({})
-	win:SetSettingsOpen(true)
-	local box
-	for _, d in ipairs(win._settings.page:GetDescendants()) do
-		if M.classOf(d) == "TextBox" and d.PlaceholderText == "file name, asset id or https link, press Enter" then box = d end
-	end
-	box.Text = "nothing.webm"
-	box.FocusLost:Fire(true)
-	M.advance(0.5)
-	check(pageHas(win, "file not found"), "the error is shown")
-	check(not pageHas(win, "Loading nothing.webm"), "not overwritten by Loading")
-	wipeExec()
-end)
-
-test("sidecar: no sidecar means no map, no warning; the toggle says exactly what to run", function()
-	local _, win = folderBgWin({ ["intro.webm"] = VID })
-	local before = #M.warnings
-	win:SetSettingsOpen(true)
-	win:SetBackground({ Video = "intro.webm" })
-	M.advance(0.5)
-	eq(win:GetBackground().HasColorMap, false, "no map")
-	eq(win:GetBackground().MapFile, nil, "no map file")
-	eq(#M.warnings, before, "a missing optional file is not worth a warning")
-	win._settings.bgMatch:Set(true)
-	eq(win:GetBackground().Match, false, "switch snaps back")
-	check(pageHas(win, "colormap intro.webm --sidecar"), "tells the command")
-	check(pageHas(win, "intro.map.txt"), "tells the file name")
-	wipeExec()
-end)
-
-test("sidecar: a ColorMap given in the call wins over the file, and is not reported as a file", function()
-	local _, win = folderBgWin({ ["intro.webm"] = VID, ["intro.map.txt"] = SIDECAR })
-	local own = { Cols = 1, Rows = 1, Interval = 1, Frames = { "00ff00" } }
-	win:SetBackground({ Video = "intro.webm", ColorMap = own })
-	M.advance(0.5)
-	check(win._bg.map == own, "the table from the call")
-	eq(win:GetBackground().MapFile, nil, "no map file")
-	wipeExec()
-end)
-
-test("sidecar: a broken file never breaks the background; it is explained (console and settings)", function()
-	for _, case in ipairs({ { "garbage", "NVMAP1" }, { "NVMAP1 cols=1 rows=1\nfff", "frame 1 has 3 characters" }, { "NVMAP1 cols=1 rows=1\n", "no frames" } }) do
-		local _, win = folderBgWin({ ["intro.webm"] = VID, ["intro.map.txt"] = case[1] })
-		win:SetSettingsOpen(true)
-		check(win:SetBackground({ Video = "intro.webm" }), "accepted")
-		M.advance(0.5)
-		eq(win:GetBackground().Status, "ready", "video still ready")
-		eq(win:GetBackground().HasColorMap, false, "no map")
-		check(warned("intro.map.txt is not usable: "), "console says it is not usable")
-		check(warned(case[2]), "console gives the reason: " .. case[2])
-		check(pageHas(win, "Background ready, but intro.map.txt is not usable"), "settings note")
-		win._settings.bgMatch:Set(true)
-		eq(win:GetBackground().Match, false, "no matching without a usable map")
-		check(pageHas(win, "Colour matching is off: intro.map.txt is not usable"), "toggle explains the real reason")
-	end
-	wipeExec()
-end)
-
-test("sidecar: an executor whose readfile fails is blamed, not the map; a missing isfile just means no map", function()
-	local _, win = folderBgWin({ ["intro.webm"] = VID, ["intro.map.txt"] = SIDECAR }, { readfile = "access denied" })
-	win:SetBackground({ Video = "intro.webm" })
-	M.advance(0.5)
-	eq(win:GetBackground().Status, "ready", "video ready anyway")
-	eq(win:GetBackground().HasColorMap, false, "no map")
-	check(warned("UNC / executor problem"), "blames the executor")
-	check(warned("readfile"), "names readfile")
-	check(warned("could not read intro.map.txt"), "says which file")
-	wipeExec()
-
-	local _, win2 = folderBgWin({ ["intro.webm"] = VID, ["intro.map.txt"] = SIDECAR }, { isfile = "missing" })
-	local before = #M.warnings -- counted after the window exists (creating one resets the mock)
-	win2:SetBackground({ Video = "intro.webm" })
-	M.advance(0.5)
-	eq(win2:GetBackground().Status, "ready", "ready without isfile")
-	eq(win2:GetBackground().HasColorMap, false, "no map without isfile")
-	eq(#M.warnings, before, "nothing to warn about")
-	wipeExec()
-end)
-
-test("sidecar: path tricks never reach readfile", function()
-	local ex = fullExec()
-	ex.fs["secret.map.txt"] = SIDECAR
-	ex.fs["secret.webm"] = VID
-	local seen = {}
-	local realRead = _G.readfile
-	_G.readfile = function(path) table.insert(seen, path) return realRead(path) end
-	local _, win = bgWin()
-	for _, bad in ipairs({ "../secret.webm", "NovaUI/backgrounds/../../secret.webm", "a/b.webm", "x..y.webm" }) do
-		win:SetBackground({ Video = bad })
-		M.advance(0.3)
-	end
-	for _, p in ipairs(seen) do
-		check(not p:find("..", 1, true) and p:sub(1, 19) == "NovaUI/backgrounds/", "only folder paths read: " .. p)
-	end
-	wipeExec()
-end)
-
-test("sidecar: the file picker hides the map files and shows that a map was found", function()
-	local ex = fullExec()
-	ex.fs["NovaUI/backgrounds/intro.webm"] = VID
-	ex.fs["NovaUI/backgrounds/intro.map.txt"] = SIDECAR
-	local _, win = setWin()
-	win:SetSettingsOpen(true)
-	local page = win._settings.page
-	check(optionByText(page, "intro.webm") ~= nil, "video listed")
-	check(optionByText(page, "intro.map.txt") == nil, "map file not listed as a background")
-	pickFile(win, "intro.webm")
-	check(pageHas(win, "Colour map found (intro.map.txt)"), "settings say it was found")
-	win._settings.bgMatch:Set(true)
-	eq(win:GetBackground().Match, true, "Match colours can be switched on")
-	wipeExec()
-end)
-
-test("sidecar: each file uses its own map; a map is never inherited by another file (Match follows what exists)", function()
-	local ex = fullExec()
-	ex.fs["NovaUI/backgrounds/a.webm"] = VID
-	ex.fs["NovaUI/backgrounds/a.map.txt"] = SIDECAR
-	ex.fs["NovaUI/backgrounds/b.webm"] = VID
-	ex.fs["NovaUI/backgrounds/b.map.txt"] = GREEN_MAP
-	ex.fs["NovaUI/backgrounds/c.webm"] = VID
-	local _, win = setWin()
-	win:SetSettingsOpen(true)
-	pickFile(win, "a.webm")
-	eq(#win._bg.map.Frames, 2, "a: its own two-frame map")
-	check(win:SetBackgroundMatch(true), "match on")
-	pickFile(win, "b.webm")
-	eq(win:GetBackground().MapFile, "b.map.txt", "b: its own file")
-	eq(win._bg.map.Cols, 1, "b: not a's map")
-	eq(win:GetBackground().Match, true, "match stays on when the new file has a map too")
-	pickFile(win, "c.webm")
-	eq(win:GetBackground().HasColorMap, false, "c: no sidecar, so no inherited map")
-	eq(win:GetBackground().Match, false, "match is off without a map")
-	pickFile(win, "a.webm")
-	eq(#win._bg.map.Frames, 2, "back to a: read from its file again")
-	wipeExec()
-end)
-
-test("sidecar: picking the same file again keeps a ColorMap that was given in code", function()
-	local ex = fullExec()
-	ex.fs["NovaUI/backgrounds/a.webm"] = VID
-	ex.fs["NovaUI/backgrounds/b.webm"] = VID
-	local _, win = setWin()
-	win:SetSettingsOpen(true)
-	local own = { Cols = 1, Rows = 1, Interval = 1, Frames = { "00ff00" } }
-	win:SetBackground({ Video = "a.webm", ColorMap = own })
-	M.advance(0.5)
-	pickFile(win, "a.webm")
-	check(win._bg.map == own, "same file: map kept")
-	pickFile(win, "b.webm")
-	check(win._bg.map == nil, "other file: map dropped")
-	wipeExec()
-end)
-
-test("background: typing the same id keeps its colour map, a different id does not inherit it; Match needs a map", function()
-	local _, win = bgWin()
-	local map = { Cols = 2, Rows = 1, Interval = 1, Frames = { hex6(255, 0, 0) .. hex6(0, 255, 0) } }
-	win:SetBackground({ Video = 555, ColorMap = map, Match = true })
-	win:SetSettingsOpen(true)
-	local box
-	for _, d in ipairs(win._settings.page:GetDescendants()) do
-		if M.classOf(d) == "TextBox" and d.PlaceholderText == "file name, asset id or https link, press Enter" then box = d end
-	end
-	box.Text = "555"
-	box.FocusLost:Fire(true)
-	M.advance(0.3)
-	check(win._bg.map == map, "same id: map kept")
-	eq(win:GetBackground().Match, true, "match kept")
-	box.Text = "556"
-	box.FocusLost:Fire(true)
-	M.advance(0.3)
-	eq(win:GetBackground().HasColorMap, false, "other id: no inherited map")
-	eq(win:GetBackground().Match, false, "match cannot stay on without a map")
-	win:SetBackground({ Video = 5, Match = true })
-	eq(win:GetBackground().Match, false, "SetBackground(Match = true) without any map does not claim to be on")
-end)
-
-----------------------------------------------------------------------
 -- 10. Round 5: the only presets left are BACKGROUND presets (+ auto-load); User = "Local"; _class fix
 ----------------------------------------------------------------------
 
@@ -3476,17 +2567,13 @@ test("real Roblox: no library code reads Instance internals (_class / _props ...
 	end
 	local Lib = loadLib()
 	local win = Lib.new({ Loader = false })
-	win:Tab("Main")
+	local tab = win:Tab("Main")
+	tab:Section("A")
+	tab:Toggle("T", false, function() end)
+	tab:Slider("S", 0, 10, 1, function() end)
+	tab:Dropdown("D", { "x", "y" }, function() end)
 	win:SetVisible(true)
 	M.advance(0.6)
-	local ok, err = pcall(function()
-		win:SetBackground({ Pixels = { W = 2, H = 1, Data = "ff0000" .. "0000ff" } })
-		win:SetBackground({ Video = 123456 })
-		M.advance(0.5)
-		win:SetBackgroundMatch(false)
-		win:ClearBackground()
-	end)
-	check(ok, "background calls work without touching mock internals: " .. tostring(err))
 	local bad, why = pcall(function() return win._main._class end)
 	check(not bad and tostring(why):find("not a valid member", 1, true), "the mock now fails like real Roblox on _class")
 end)
@@ -3510,317 +2597,6 @@ test("presets removed: no look presets, export/import or element state saving re
 	check(win2 ~= nil, "the old PresetCallbacks option is harmless")
 end)
 
-test("bg presets: save, load and delete from the settings page", function()
-	local ex = fullExec()
-	local _, win = bgWin()
-	win:SetBackground({ Video = 555, Dim = 0.7 })
-	win:SetSettingsOpen(true)
-	local S = win._settings
-	S.bgPresetName:Set("Night")
-	clickRow(win, "Save background preset")
-	check(optionByText(S.page, "Night") ~= nil, "listed")
-	check(pageHas(win, "Saved 'Night' (kept on disk)"), "note says it is on disk")
-	check(ex.fs["NovaUI/bg_presets.txt"] and ex.fs["NovaUI/bg_presets.txt"]:find("Night\tvideo|555|0.70|", 1, true), "file line")
-	win:SetBackground({ Image = 777, Dim = 0.5 })
-	optionByText(S.page, "Night").Activated:Fire()
-	local g = win:GetBackground()
-	eq(g.Type, "video", "type restored")
-	eq(g.Source, 555, "source restored")
-	near(g.Dim, 0.7, 0.01, "dim restored")
-	check(pageHas(win, "Loaded 'Night'"), "note")
-	clickRow(win, "Delete selected preset")
-	check(optionByText(S.page, "Night") == nil, "gone from the list")
-	check(not ex.fs["NovaUI/bg_presets.txt"]:find("Night", 1, true), "gone from the file")
-	wipeExec()
-end)
-
-test("bg presets: names are cleaned, overwrite keeps one entry; limits and refusals are explained", function()
-	fullExec()
-	local _, win = bgWin()
-	local ok, msg = win:SaveBackgroundPreset("X")
-	eq(ok, false, "no background yet")
-	has(msg, "Set a background first", "says what to do")
-	win:SetBackground({ Pixels = { W = 1, H = 1, Data = "ff0000" } })
-	ok, msg = win:SaveBackgroundPreset("X")
-	eq(ok, false, "Pixels picture refused")
-	has(msg, "Pixels picture", "says why")
-	win:SetBackground({ Image = { Game = 1 } })
-	ok = win:SaveBackgroundPreset("X")
-	eq(ok, false, "an icon (table source) is refused")
-	win:SetBackground({ Video = 5 })
-	ok, msg = win:SaveBackgroundPreset("   ")
-	eq(ok, false, "blank name refused")
-	has(msg, "Type a preset name", "blank name message")
-	ok = win:SaveBackgroundPreset("@a\tb\nC")
-	eq(ok, true, "saved")
-	eq(win:GetBackgroundPresets()[1], "abC", "@, tab and newline removed")
-	win:SaveBackgroundPreset("abC")
-	eq(#win:GetBackgroundPresets(), 1, "overwrite keeps one entry")
-	win:SaveBackgroundPreset(string.rep("x", 80))
-	eq(#win:GetBackgroundPresets()[2], 24, "long names cut to 24")
-	for i = 1, 60 do
-		win:SaveBackgroundPreset("P" .. i)
-	end
-	eq(#win:GetBackgroundPresets(), 40, "40 at most")
-	ok, msg = win:SaveBackgroundPreset("one more")
-	eq(ok, false, "limit reached")
-	has(msg, "limit", "limit message")
-	eq((win:LoadBackgroundPreset("nope")), false, "loading a missing preset")
-	eq((win:DeleteBackgroundPreset("nope")), false, "deleting a missing preset")
-	eq((win:SetAutoBackgroundPreset("nope")), false, "auto for a missing preset")
-	wipeExec()
-end)
-
-test("bg presets: kept on disk and back in a new session; damaged lines are skipped one by one", function()
-	local ex = fullExec()
-	local _, win = bgWin()
-	win:SetBackground({ Video = 555 })
-	win:SaveBackgroundPreset("Keep")
-	local Lib2 = loadLib()
-	local win2 = Lib2.new({ Loader = false })
-	win2:Tab("Main")
-	win2:SetVisible(true)
-	M.advance(0.6)
-	eq(table.concat(win2:GetBackgroundPresets(), ","), "Keep", "preset is back after a restart")
-
-	ex.fs["NovaUI/bg_presets.txt"] = table.concat({
-		"junk", "bad\tnonsense", "Good\tvideo|5|0.60|0.20|0", "Worse\tvideo|5|abc|0.2|0",
-		"Odd\taudio|5|0.6|0.2|0", "Tab\tName\tvideo|5|0.6|0.2|0", "@auto\tGood",
-	}, "\n")
-	local Lib3 = loadLib()
-	local win3 = Lib3.new({ Loader = false })
-	win3:Tab("Main")
-	eq(table.concat(win3:GetBackgroundPresets(), ","), "Good", "only the valid line survives")
-	eq(win3:GetAutoBackgroundPreset(), "Good", "the auto marker is read")
-
-	ex.fs["NovaUI/bg_presets.txt"] = "Good\tvideo|5|0.60|0.20|0\n@auto\tGone"
-	local Lib4 = loadLib()
-	local win4 = Lib4.new({ Loader = false })
-	eq(win4:GetAutoBackgroundPreset(), nil, "an auto marker without a preset is ignored")
-	eq(win4:GetBackground(), nil, "and nothing is loaded")
-
-	-- the old look-preset file is never read, and nothing from it is offered
-	local read = {}
-	local realRead = _G.readfile
-	_G.readfile = function(path)
-		table.insert(read, path)
-		return realRead(path)
-	end
-	ex.fs["NovaUI/presets.txt"] = "Old\tNVP1;S=ff0000;B=000000;H=111111;T=ffffff;E=222222;K=1"
-	local Lib5 = loadLib()
-	local win5 = Lib5.new({ Loader = false })
-	win5:Tab("Main")
-	win5:SetVisible(true)
-	M.advance(0.6)
-	win5:SetSettingsOpen(true)
-	for _, path in ipairs(read) do
-		check(path ~= "NovaUI/presets.txt", "old file never read")
-	end
-	check(optionByText(win5._settings.page, "Old") == nil, "old preset not listed")
-	wipeExec()
-end)
-
-test("bg presets: the auto-load toggle (follows the selected preset, one auto preset, survives a restart)", function()
-	local ex = fullExec()
-	local _, win = bgWin()
-	win:SetBackground({ Video = 555 })
-	win:SetSettingsOpen(true)
-	local S = win._settings
-	S.bgAuto:Set(true)
-	eq(win:GetAutoBackgroundPreset(), nil, "nothing selected: refused")
-	eq(S.bgAuto.Get(), false, "the switch snaps back")
-	check(pageHas(win, "Pick or save a preset first"), "says why")
-
-	S.bgPresetName:Set("Auto1")
-	clickRow(win, "Save background preset")
-	S.bgAuto:Set(true)
-	eq(win:GetAutoBackgroundPreset(), "Auto1", "on")
-	eq(S.bgAuto.Get(), true, "switch on")
-	check(ex.fs["NovaUI/bg_presets.txt"]:find("@auto\tAuto1", 1, true), "marker in the file")
-	check(pageHas(win, "will load by itself"), "note")
-
-	win:SetBackground({ Video = 556 })
-	S.bgPresetName:Set("Other")
-	clickRow(win, "Save background preset")
-	eq(S.bgAuto.Get(), false, "another preset selected: the switch shows off")
-	eq(win:GetAutoBackgroundPreset(), "Auto1", "but Auto1 stays the auto preset")
-	optionByText(S.page, "Auto1").Activated:Fire()
-	eq(S.bgAuto.Get(), true, "Auto1 selected again: on")
-	optionByText(S.page, "Other").Activated:Fire()
-	S.bgAuto:Set(true)
-	eq(win:GetAutoBackgroundPreset(), "Other", "turning it on for another preset moves the marker")
-	eq(select(2, ex.fs["NovaUI/bg_presets.txt"]:gsub("@auto", "")), 1, "only one marker in the file")
-
-	-- a new session opens with it; the user's choice beats the script's default, a script can opt out
-	local Lib2 = loadLib()
-	local w2 = Lib2.new({ Loader = false })
-	w2:Tab("Main")
-	w2:SetVisible(true)
-	M.advance(0.6)
-	eq(w2:GetBackground() and w2:GetBackground().Source, 556, "'Other' loads by itself")
-	local w3 = loadLib().new({ Loader = false, Background = { Video = 999 } })
-	eq(w3:GetBackground().Source, 556, "the user's auto preset wins over the script's Background")
-	local w4 = loadLib().new({ Loader = false, Background = { Video = 999 }, AutoBackground = false })
-	eq(w4:GetBackground().Source, 999, "AutoBackground = false keeps the script's own")
-
-	w2:SetSettingsOpen(true)
-	eq(w2._settings.bgAuto.Get(), true, "the switch shows on in the new window")
-	w2._settings.bgAuto:Set(false)
-	eq(w2:GetAutoBackgroundPreset(), nil, "off")
-	check(not ex.fs["NovaUI/bg_presets.txt"]:find("@auto", 1, true), "marker removed from the file")
-	local w5 = loadLib().new({ Loader = false })
-	eq(w5:GetBackground(), nil, "nothing loads by itself any more")
-
-	w5:SetBackground({ Video = 1 })
-	w5:SaveBackgroundPreset("D")
-	w5:SetAutoBackgroundPreset("D")
-	w5:DeleteBackgroundPreset("D")
-	eq(w5:GetAutoBackgroundPreset(), nil, "deleting the auto preset clears auto")
-	wipeExec()
-end)
-
-test("bg presets: without file access they work for the session, say so, and auto-load works for new windows", function()
-	wipeExec()
-	local Lib = loadLib()
-	local win = Lib.new({ Loader = false })
-	win:Tab("Main")
-	win:SetVisible(true)
-	M.advance(0.6)
-	win:SetBackground({ Video = 555 })
-	local ok, msg = win:SaveBackgroundPreset("Mem")
-	eq(ok, true, "saved")
-	has(msg, "this session only", "says it is not on disk")
-	ok, msg = win:SetAutoBackgroundPreset("Mem")
-	eq(ok, true, "auto on")
-	has(msg, "this session only", "says it will not survive")
-	local win2 = Lib.new({ Loader = false })
-	eq(win2:GetBackground() and win2:GetBackground().Source, 555, "auto-load works for the next window of the session")
-end)
-
-test("bg presets: a folder video comes back with its map and Match on, even after the background was removed", function()
-	local ex = fullExec()
-	ex.fs["NovaUI/backgrounds/a.webm"] = VID
-	ex.fs["NovaUI/backgrounds/a.map.txt"] = SIDECAR
-	local _, win = setWin()
-	win:SetSettingsOpen(true)
-	pickFile(win, "a.webm")
-	check(win:SetBackgroundMatch(true), "match on")
-	win._settings.bgPresetName:Set("Mapped")
-	clickRow(win, "Save background preset")
-	check(ex.fs["NovaUI/bg_presets.txt"]:find("Mapped\tvideo|NovaUI/backgrounds/a.webm|", 1, true), "full path kept")
-	win:ClearBackground()
-	eq(win:GetBackground(), nil, "removed")
-	optionByText(win._settings.page, "Mapped").Activated:Fire()
-	M.advance(0.5)
-	local bg = win:GetBackground()
-	check(bg ~= nil, "background is back")
-	eq(bg.Source, "NovaUI/backgrounds/a.webm", "from the folder")
-	eq(bg.HasColorMap, true, "map read again from the file")
-	eq(bg.MapFile, "a.map.txt", "the file")
-	eq(bg.Match, true, "Match colours is on again")
-
-	-- the map file was deleted meanwhile: the video still loads, Match simply stays off
-	win:ClearBackground()
-	ex.fs["NovaUI/backgrounds/a.map.txt"] = nil
-	optionByText(win._settings.page, "Mapped").Activated:Fire()
-	M.advance(0.5)
-	eq(win:GetBackground().Status, "ready", "video loads")
-	eq(win:GetBackground().HasColorMap, false, "no map")
-	eq(win:GetBackground().Match, false, "match off, no error")
-
-	-- and the same thing happens by itself with auto-load
-	win._settings.bgAuto:Set(true)
-	local w2 = loadLib().new({ Loader = false })
-	M.advance(0.5)
-	eq(w2:GetBackground().Source, "NovaUI/backgrounds/a.webm", "auto-load brings the folder file back")
-	wipeExec()
-end)
-
-test("folder: typing a file name into Source works, and a background preset remembers the full path", function()
-	local ex = fullExec()
-	ex.fs["NovaUI/backgrounds/loop.webm"] = "\26\69\223\163xxxx"
-	local _, win = setWin()
-	win:SetSettingsOpen(true)
-	local box
-	for _, d in ipairs(win._settings.page:GetDescendants()) do
-		if M.classOf(d) == "TextBox" and d.PlaceholderText == "file name, asset id or https link, press Enter" then box = d end
-	end
-	box.Text = "loop.webm"
-	box.FocusLost:Fire(true)
-	M.advance(0.5)
-	eq(win._bg.status, "ready", "loaded")
-	win._settings.bgPresetName:Set("Vid")
-	clickRow(win, "Save background preset")
-	win:ClearBackground()
-	optionByText(win._settings.page, "Vid").Activated:Fire()
-	M.advance(0.5)
-	eq(win._bg and win._bg.source, "NovaUI/backgrounds/loop.webm", "preset brought the background back from the folder")
-	wipeExec()
-end)
-
--- executor blame, now through the background presets ----------------------------------------------
-test("blame: a failing writefile is reported as the executor's problem with the function name", function()
-	fullExec({ writefile = "extension not allowed" })
-	local _, win = bgWin()
-	win:SetBackground({ Video = 555 })
-	win:SetSettingsOpen(true)
-	win._settings.bgPresetName:Set("Blame")
-	clickRow(win, "Save background preset")
-	local text
-	for _, d in ipairs(win._settings.page:GetDescendants()) do
-		if type(M.propsOf(d).Text) == "string" and M.propsOf(d).Text:find("this session only", 1, true) then text = M.propsOf(d).Text end
-	end
-	check(text and text:find("'writefile'", 1, true), "status names writefile: " .. tostring(text))
-	check(text:find("executor", 1, true), "says executor")
-	check(warned("UNC / executor problem, not NovaUI's code"), "console warning blames the executor")
-	wipeExec()
-end)
-
-test("blame: the same failure is warned about once, and listed by GetExecutorIssues", function()
-	fullExec({ writefile = "access denied" })
-	local Lib, win = bgWin()
-	win:SetBackground({ Video = 555 })
-	win:SetSettingsOpen(true)
-	local before = #M.warnings
-	for i = 1, 3 do
-		win._settings.bgPresetName:Set("P" .. i)
-		clickRow(win, "Save background preset")
-	end
-	local count = 0
-	for i = before + 1, #M.warnings do
-		if M.warnings[i]:find("'writefile'", 1, true) then count = count + 1 end
-	end
-	eq(count, 1, "one warning only")
-	local issues = Lib.GetExecutorIssues()
-	check(#issues >= 1 and issues[1].Function == "writefile", "issue recorded")
-	check(issues[1].Hint:find("blocked", 1, true), "plain-words hint: " .. tostring(issues[1].Hint))
-	wipeExec()
-end)
-
-test("blame: hints separate a missing function, a blocked call and a path problem", function()
-	local Lib = loadLib()
-	for raw, _ in pairs({
-		["attempt to call a nil value"] = "does not really implement",
-		["file extension not allowed"] = "refuses this kind of file",
-		["permission denied"] = "blocked",
-		["no such directory"] = "could not use the path",
-		["bad argument #1"] = "argument check",
-		["boom"] = "raised an error",
-	}) do
-		fullExec({ makefolder = raw, isfolder = false })
-		local win = Lib.new({ Loader = false })
-		win:Tab("Main")
-		win:SetVisible(true)
-		M.advance(0.6)
-		win:SetBackground({ Video = 1 })
-		win:SetSettingsOpen(true)
-		win._settings.bgPresetName:Set("H")
-		clickRow(win, "Save background preset")
-		wipeExec()
-	end
-	check(true, "no crash for every raw error text")
-end)
-
 -- User = "Local": the person in game instead of one fixed user id ---------------------------------
 test("image User: a fixed id, or \"Local\" for whoever is playing", function()
 	clearExecutor()
@@ -3833,26 +2609,206 @@ test("image User: a fixed id, or \"Local\" for whoever is playing", function()
 	for _, word in ipairs({ "Local", "local", "LocalPlayer", "ME", "Player", true }) do
 		eq(thumbOf({ User = word }), "rbxthumb://type=AvatarHeadShot&id=424242&w=150&h=150", "the local player: " .. tostring(word))
 	end
-	eq(thumbOf({ { User = "Local" }, { User = 1 } }), "rbxthumb://type=AvatarHeadShot&id=424242&w=150&h=150", "inside a fallback list")
 	eq(thumbOf({ User = "abc" }), "", "other text is still refused")
 	eq(thumbOf({ User = -5 }), "", "negative ids are still refused")
 	eq(thumbOf({ User = false }), "", "false is not the local player")
 	eq(thumbOf({ Game = "Local" }), "", "only User understands Local")
 end)
 
-test("image User: with no local player (server, Studio edit mode) \"Local\" fails softly and the next entry is used", function()
+test("image User: with no local player (server, Studio edit mode) \"Local\" fails softly", function()
 	clearExecutor()
-	local Lib = loadLib()
-	M.services.Players.LocalPlayer = nil
-	local win = Lib.CreateLib("Hub", "DarkTheme", { Image = { { User = "Local" }, { User = 7 } } })
-	M.advance(0.6)
-	eq(findByName(win.Gui, "LogoImage").Image, "rbxthumb://type=AvatarHeadShot&id=7&w=150&h=150", "fell back to the fixed id")
 	local Lib2 = loadLib()
 	M.services.Players.LocalPlayer = nil
 	local win2 = Lib2.CreateLib("Hub", "DarkTheme", { Image = { User = "Local" } })
 	M.advance(0.6)
 	eq(findByName(win2.Gui, "LogoImage").Image, "", "no image, no crash")
 	check(win2 ~= nil, "the window still builds")
+end)
+
+----------------------------------------------------------------------
+-- 11. New look: search, columns, section cards, key memory, Enter card
+----------------------------------------------------------------------
+test("search: typing hides tabs that do not match; the highlight follows, or hides when its tab is hidden", function()
+	local _, win, a, b, c = tabsWindow()
+	win:SelectTab(c)
+	M.advance(1)
+	near(indicatorY(win), TAB_TOP + 2 * (TAB_H + TAB_GAP), 0.01, "on tab 3")
+	win._search.Text = "b"
+	M.advance(0.1)
+	check(not a._button.Visible and b._button.Visible and not c._button.Visible, "only B shown")
+	check(not win._tabIndicator.Visible, "the selected tab is hidden, so is the highlight")
+	win._search.Text = "C"
+	M.advance(0.1)
+	check(c._button.Visible and not b._button.Visible, "any case matches")
+	near(indicatorY(win), TAB_TOP, 0.01, "C is the first visible tab now")
+	win:Tab("Rage")
+	check(not win.Tabs[4]._button.Visible, "a new tab that the search hides stays hidden")
+	win._search.Text = ""
+	M.advance(0.1)
+	check(a._button.Visible and b._button.Visible and c._button.Visible and win.Tabs[4]._button.Visible, "all back")
+	near(indicatorY(win), TAB_TOP + 2 * (TAB_H + TAB_GAP), 0.01, "highlight back on slot 3")
+end)
+
+test("columns: a new section goes to the shorter column; Columns = 1 stacks them", function()
+	local Lib = loadLib()
+	local win = Lib.new({ Loader = false })
+	local tab = win:Tab("Main")
+	local s1 = tab:Section("One")
+	tab:Button("a", function() end)
+	tab:Button("b", function() end)
+	local s2 = tab:Section("Two")
+	tab:Label("x")
+	local s3 = tab:Section("Three")
+	tab:Toggle("t", false, function() end)
+	eq(s1.Instance.Parent.Name, "Column1", "first card left")
+	eq(s2.Instance.Parent.Name, "Column2", "second card right")
+	eq(s3.Instance.Parent.Name, "Column2", "third card joins the shorter (right) column")
+	local win2 = Lib.new({ Loader = false, Columns = 1 })
+	local tab2 = win2:Tab("Main")
+	local c1, c2 = tab2:Section("One"), tab2:Section("Two")
+	check(c1.Instance.Parent == tab2.Page and c2.Instance.Parent == tab2.Page, "one column: cards sit on the page")
+end)
+
+test("sections: header, fold button, rename; a tab with no Section gets a card without header", function()
+	local Lib = loadLib()
+	local win = Lib.new({ Loader = false })
+	local tab = win:Tab("Main")
+	local h = tab:Section("Combat")
+	tab:Button("a", function() end)
+	local card = h.Instance
+	local body, fold = findByName(card, "Body"), findByName(card, "Fold")
+	check(findByName(card, "Header") ~= nil and findByText(card, "Combat") ~= nil, "titled header")
+	fold.Activated:Fire()
+	check(not body.Visible, "folded")
+	eq(fold.Text, "+", "fold shows +")
+	fold.Activated:Fire()
+	check(body.Visible, "opened again")
+	h:Set("Renamed")
+	check(findByText(card, "Renamed") ~= nil, "renamed")
+	local bare = win:Tab("Bare")
+	bare:Label("hi")
+	check(findByName(bare.Page, "Header") == nil and findByName(bare.Page, "Body") ~= nil, "card without header")
+	local s = win:NewTab("Nav"):NewSection("Via API")
+	s:NewButton("x", "y", function() end)
+	check(findByText(win._main, "Via API") ~= nil, "NewSection makes a titled card")
+end)
+
+test("window: logo, title, subtitle with dot, and the page title follows tabs and settings", function()
+	local Lib = loadLib()
+	local win = Lib.new({ Loader = false, Title = "Zed", Subtitle = "v2" })
+	local a, b = win:Tab("Main"), win:Tab("Other")
+	eq(findByName(win._topBar, "LogoText").Text, "Z", "first letter logo")
+	check(findByName(win._topBar, "Subtitle") ~= nil and findByName(win._topBar, "StatusDot") ~= nil, "subtitle + status dot")
+	eq(win._pageTitle.Text, "Main", "page title is the tab")
+	win:SelectTab(b)
+	eq(win._pageTitle.Text, "Other", "page title follows")
+	win:SetSettingsOpen(true)
+	eq(win._pageTitle.Text, "Settings", "settings shows its own title")
+	win:SetSettingsOpen(false)
+	eq(win._pageTitle.Text, "Other", "back to the tab")
+	local win2 = Lib.new({ Loader = false, Title = "Zed" })
+	check(findByName(win2._topBar, "Subtitle") == nil and findByName(win2._topBar, "StatusDot") == nil, "no subtitle, no dot")
+end)
+
+test("enter screen: the card fades in, and the key stage puts Get Key beside Unlock", function()
+	local Lib, r, gui = keyScreen(nil, { Key = "k", Link = "https://x.y", LinkText = "Get Key" })
+	local card = findByName(gui, "Loader")
+	check(card.GroupTransparency > 0, "starts faded")
+	M.advance(0.5)
+	eq(card.GroupTransparency, 0, "fully visible")
+	local link, unlock = findByText(gui, "Get Key"), findByText(gui, "Unlock")
+	eq(link.Position.X.Offset, 0, "Get Key on the left")
+	check(unlock.Position.X.Offset > link.Position.X.Offset + link.Size.X.Offset, "Unlock on the right of it")
+	local Lib2, r2, gui2 = keyScreen(nil, { Key = "k" })
+	eq(findByText(gui2, "Unlock").Size.X.Offset, 304, "no link: Unlock is full width")
+end)
+
+-- remember my key ------------------------------------------------------------------------
+local KEYFILE = "NovaUI/key_hub.txt"
+local function rememberWin(files, keysystem, extra)
+	local Lib = loadLib()
+	local ex = fullExec()
+	for name, data in pairs(files or {}) do
+		ex.fs[name] = data
+	end
+	local r = startKey(Lib, keysystem or { Key = "hello123" }, extra)
+	M.advance(0.2)
+	return Lib, ex, r, currentGui()
+end
+
+test("remember key: the box is on by default and a correct key is saved", function()
+	local Lib, ex, r, gui = rememberWin()
+	enterThenKeyStage(gui)
+	check(findByName(gui, "Remember") ~= nil, "checkbox shown")
+	submit(gui, "hello123")
+	M.advance(1.5)
+	check(r.done and r.ok, "unlocked")
+	eq(ex.fs[KEYFILE], "hello123", "key saved")
+	wipeExec()
+end)
+
+test("remember key: a valid saved key unlocks on Enter without typing", function()
+	local Lib, ex, r, gui = rememberWin({ [KEYFILE] = "hello123" })
+	findByText(gui, "Enter  ›").Activated:Fire()
+	M.advance(2)
+	check(r.done and r.ok, "unlocked straight from the file")
+	check(r.win.Visible, "window open")
+	wipeExec()
+end)
+
+test("remember key: a wrong saved key is explained and does not count as a failed attempt", function()
+	local Lib, ex, r, gui = rememberWin({ [KEYFILE] = "old" }, { Key = "hello123", MaxAttempts = 3 })
+	findByText(gui, "Enter  ›").Activated:Fire()
+	M.advance(1)
+	check(not r.done, "still locked")
+	local ui = keyUI(gui)
+	has(ui.msg.Text, "saved key stopped working", "plain-words message")
+	submit(gui, "bad1")
+	M.advance(0.3)
+	submit(gui, "bad2")
+	M.advance(0.3)
+	has(keyUI(gui).msg.Text, "1 attempt left", "only the two typed keys counted")
+	wipeExec()
+end)
+
+test("remember key: unticking it clears an old saved key instead of saving the new one", function()
+	local Lib, ex, r, gui = rememberWin({ [KEYFILE] = "old" })
+	findByText(gui, "Enter  ›").Activated:Fire()
+	M.advance(1)
+	findByName(gui, "Remember").Activated:Fire()
+	submit(gui, "hello123")
+	M.advance(1.5)
+	check(r.done and r.ok, "unlocked")
+	eq(ex.fs[KEYFILE], "", "old key cleared, nothing saved")
+	wipeExec()
+end)
+
+test("remember key: no file functions, or RememberKey = false, means no checkbox and no file", function()
+	wipeExec()
+	local Lib, r, gui = keyScreen()
+	enterThenKeyStage(gui)
+	check(findByName(gui, "Remember") == nil, "no checkbox without writefile/readfile")
+	local Lib2, ex, r2, gui2 = rememberWin(nil, nil, { RememberKey = false })
+	enterThenKeyStage(gui2)
+	check(findByName(gui2, "Remember") == nil, "RememberKey = false hides it")
+	submit(gui2, "hello123")
+	M.advance(1.5)
+	check(ex.fs[KEYFILE] == nil, "nothing written")
+	wipeExec()
+end)
+
+test("remember key: a failing writefile is blamed on the executor and the unlock still works", function()
+	local Lib = loadLib()
+	local ex = fullExec({ writefile = "boom" })
+	local r = startKey(Lib, { Key = "hello123" })
+	M.advance(0.2)
+	local gui = currentGui()
+	enterThenKeyStage(gui)
+	submit(gui, "hello123")
+	M.advance(1.5)
+	check(r.done and r.ok, "unlocked anyway")
+	check(warned("writefile"), "the executor function is named")
+	wipeExec()
 end)
 
 ----------------------------------------------------------------------

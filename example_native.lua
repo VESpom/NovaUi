@@ -7,7 +7,7 @@ local Window = NovaUI.new({
 	-- Accent = Color3.fromRGB(80, 160, 255),  -- change the whole theme colour
 	-- ToggleKey = Enum.KeyCode.RightControl,  -- default is RightShift
 	-- Loader = false,                         -- skip the Enter screen
-	OnEnter = function(window) -- runs after the loading screen; receives the window
+	OnEnter = function(window) -- runs after Enter (and the key screen); receives the window
 		window:Notify("Welcome", "Press RightShift to hide/show the menu.", 5)
 	end,
 })

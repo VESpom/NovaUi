@@ -21,14 +21,21 @@
 	          window option { Hotkeys = false } hides all boxes. obj:SetHotkey(key|nil), obj:GetHotkey(),
 	          Window:GetHotkeys() / Window:SetHotkeys(map) to save and restore.
 
-	Login image (optional): { Image = 1234567890 } or { Image = "rbxassetid://1234567890" } or { Image = "https://host/logo.png" }
-	          Links need an executor with writefile + getcustomasset; PNG or JPEG only, up to 8 MB. If it can't load,
-	          the letter logo stays and a warning is printed.
+	Logo (optional, shown on the Enter card and in the window):
+	          { Image = 1234567890 }            a Roblox image id
+	          { Image = "logo.png" }            a png you put in your executor's workspace/NovaUI folder
+	          { Image = { User = "Local" } }    the avatar of whoever is playing
+	          If it can't load, the first letter of the title stays and a warning is printed.
+
+	Window options: Title, Subtitle, Size = Vector2.new(700, 430), Columns = 1 (default 2: sections sit side by side),
+	          Loader = false (skip the Enter card), ToggleKey, OnEnter, Hotkeys = false, KeepOnScreen = false.
 
 	Key system (optional - leave it out and the UI just opens after Enter):
 	          NovaUI.CreateLib("Hub", "DarkTheme", { KeySystem = { Key = "hello123" } })
 	          KeySystem fields: Key / Keys (plain text, hashed on load), KeyHash / KeyHashes (from NovaUI.HashKey),
-	          Validate(key) -> true [, payload] (your own server check), Note, Link, MaxAttempts, Timeout.
+	          Validate(key) -> true [, payload] (your own server check), Note, Link, LinkText, MaxAttempts, Timeout.
+	          The key screen has "Remember my key on this device" (needs writefile/readfile): the saved key is checked
+	          again every time. RememberKey = false in the window options removes it.
 	          CreateLib/new WAIT until a valid key is entered, so the rest of your script does not run before that.
 	          A client-side check can always be edited out by whoever runs the script; for real protection keep
 	          your code on your server and return it from Validate (it comes back as the 2nd result of CreateLib).
@@ -75,7 +82,7 @@ local function luminance(c)
 	return 0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B
 end
 
--- Kavo-shaped colour schemes. Custom themes use the same five keys.
+-- Colour schemes: five colours each. Custom themes use the same five keys.
 local SCHEME_KEYS = { "SchemeColor", "Background", "Header", "TextColor", "ElementColor" }
 local SCHEMES = {
 	DarkTheme = {
@@ -129,7 +136,7 @@ local function completeScheme(scheme)
 	return out
 end
 
--- Derive the full palette from the five Kavo keys. Mutates `theme` in place
+-- Derive the full palette from the five scheme colours. Mutates `theme` in place
 -- (element code reads theme.X live, so changes show up on the next hover/tween).
 local function applyScheme(theme, scheme)
 	local bg, text, element, accent = scheme.Background, scheme.TextColor, scheme.ElementColor, scheme.SchemeColor
@@ -151,21 +158,26 @@ local FONT_REGULAR = Enum.Font.Gotham
 local FONT_MEDIUM = Enum.Font.GothamMedium
 local FONT_BOLD = Enum.Font.GothamBold
 
-local TOPBAR_H = 44
-local SIDEBAR_W = 150
+local TOPBAR_H = 52
+local SIDEBAR_W = 176
 
--- sidebar tab geometry (the sliding highlight is positioned from these)
-local TAB_H = 36
+-- sidebar tabs (the sliding highlight is placed from these)
+local TAB_H = 34
 local TAB_GAP = 4
-local TAB_TOP = 10
+local TAB_TOP = 0
 
 -- Enter screen
-local CARD_W = 360
-local CARD_H = { Welcome = 262, Key = 346, Load = 262 }
-local STAGE_X, STAGE_Y = 28, 154
-local STAGE_W = CARD_W - 56
+local CARD_W = 340
+local CARD_H = { Welcome = 172, Key = 270 }
+local STAGE_X, STAGE_Y = 18, 84
+local STAGE_W = CARD_W - 36
 local COLOR_BAD = Color3.fromRGB(255, 95, 110)
 local COLOR_GOOD = Color3.fromRGB(80, 220, 140)
+-- Text on an accent fill, and the base colour of every gradient. Both are off-white on purpose: a theme
+-- recolour matches instances by colour, and pure white would be mistaken for a theme's text colour.
+local ON_ACCENT = Color3.fromRGB(250, 250, 252)
+local GRAD_BASE = Color3.fromRGB(255, 255, 254)
+local ICE = Color3.fromRGB(90, 200, 255)
 
 local STYLE_QUAD = Enum.EasingStyle.Quad
 local STYLE_QUART = Enum.EasingStyle.Quart
@@ -572,7 +584,7 @@ end
 local function readableFill(accent)
 	local t = 0.18
 	local c = mix(accent, BLACK, t)
-	while contrastRatio(WHITE, c) < 4.5 and t < 0.9 do
+	while contrastRatio(ON_ACCENT, c) < 4.5 and t < 0.9 do
 		t = t + 0.04
 		c = mix(accent, BLACK, t)
 	end
@@ -590,314 +602,6 @@ local function legible(color, bg, ratio)
 	return c
 end
 
-----------------------------------------------------------------------
--- Button styles. Each builder fills `parent` (a row) and returns
--- (clickable GuiButton, setText function).
-----------------------------------------------------------------------
-
-local ROW_HEIGHT = { Default = 40, Pill = 44, Sweep = 42, Push = 48, Glow = 42 }
-local STYLES = {}
-
--- Clean default: dark card, hover lift, press shrink, chevron.
-function STYLES.Default(win, parent, text)
-	local theme = win.Theme
-	local btn = create("TextButton", {
-		Name = "Hit",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = theme.Element,
-		AutoButtonColor = false,
-		BorderSizePixel = 0,
-		Text = "",
-		Parent = parent,
-	}, { corner(8), stroke(theme.Stroke, 0.93, 1) })
-	local scale = create("UIScale", { Scale = 1, Parent = btn })
-	local label = textLabel({
-		Name = "Label",
-		Position = UDim2.fromOffset(14, 0),
-		Size = UDim2.new(1, -40, 1, 0),
-		Text = text,
-		TextColor3 = theme.Text,
-	})
-	label.Parent = btn
-	local chevron = textLabel({
-		Name = "Chevron",
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -12, 0.5, 0),
-		Size = UDim2.fromOffset(14, 20),
-		Text = "›",
-		TextSize = 20,
-		TextColor3 = theme.Muted,
-		TextXAlignment = Enum.TextXAlignment.Center,
-	})
-	chevron.Parent = btn
-
-	win:_connect(btn.MouseEnter, function()
-		tween(btn, 0.15, { BackgroundColor3 = theme.ElementHover })
-		tween(chevron, 0.15, { TextColor3 = theme.Accent })
-	end)
-	win:_connect(btn.MouseLeave, function()
-		tween(btn, 0.15, { BackgroundColor3 = theme.Element })
-		tween(chevron, 0.15, { TextColor3 = theme.Muted })
-		tween(scale, 0.1, { Scale = 1 })
-	end)
-	win:_connect(btn.MouseButton1Down, function()
-		tween(scale, 0.08, { Scale = 0.97 })
-	end)
-	win:_connect(btn.MouseButton1Up, function()
-		tween(scale, 0.12, { Scale = 1 }, STYLE_BACK)
-	end)
-
-	return btn, function(newText)
-		label.Text = newText
-	end
-end
-
--- Round icon button that expands into a pill showing its label on hover.
-function STYLES.Pill(win, parent, text, opts)
-	local theme = win.Theme
-	local collapsedBg = Color3.fromRGB(20, 20, 20)
-	local btn = create("TextButton", {
-		Name = "Hit",
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 4, 0.5, 0),
-		Size = UDim2.fromOffset(40, 40),
-		BackgroundColor3 = collapsedBg,
-		AutoButtonColor = false,
-		ClipsDescendants = true,
-		BorderSizePixel = 0,
-		Text = "",
-		Parent = parent,
-	}, { pillCorner() })
-	local ring = create("UIStroke", {
-		Color = theme.AccentLight,
-		Transparency = 0.75,
-		Thickness = 4,
-		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-		Parent = btn,
-	})
-	local icon = textLabel({
-		Name = "Icon",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromScale(1, 1),
-		Text = opts.Icon or "+",
-		TextSize = 18,
-		Font = FONT_BOLD,
-		TextColor3 = theme.White,
-		TextXAlignment = Enum.TextXAlignment.Center,
-	})
-	icon.Parent = btn
-	local label = textLabel({
-		Name = "Label",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 0, 0.5, 34),
-		Size = UDim2.fromScale(1, 1),
-		Text = text,
-		TextSize = 13,
-		Font = FONT_BOLD,
-		TextColor3 = theme.White,
-		TextXAlignment = Enum.TextXAlignment.Center,
-	})
-	label.Parent = btn
-
-	local function expand(on)
-		if on then
-			tween(btn, 0.3, { Size = UDim2.fromOffset(170, 40), BackgroundColor3 = theme.AccentLight }, STYLE_QUART)
-			tween(icon, 0.3, { Position = UDim2.new(0.5, 0, 0.5, -34) }, STYLE_QUART)
-			tween(label, 0.3, { Position = UDim2.fromScale(0.5, 0.5) }, STYLE_QUART)
-			tween(ring, 0.3, { Transparency = 0.5 })
-		else
-			tween(btn, 0.3, { Size = UDim2.fromOffset(40, 40), BackgroundColor3 = collapsedBg }, STYLE_QUART)
-			tween(icon, 0.3, { Position = UDim2.fromScale(0.5, 0.5) }, STYLE_QUART)
-			tween(label, 0.3, { Position = UDim2.new(0.5, 0, 0.5, 34) }, STYLE_QUART)
-			tween(ring, 0.3, { Transparency = 0.75 })
-		end
-	end
-	win:_connect(btn.MouseEnter, function()
-		expand(true)
-	end)
-	win:_connect(btn.MouseLeave, function()
-		expand(false)
-	end)
-
-	return btn, function(newText)
-		label.Text = newText
-	end
-end
-
--- Gradient button; a dark panel slides away on hover to reveal the gradient.
-function STYLES.Sweep(win, parent, text, opts)
-	local theme = win.Theme
-	local group = create("CanvasGroup", {
-		Name = "Group",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		Parent = parent,
-	}, { corner(10) })
-	local scale = create("UIScale", { Scale = 1, Parent = group })
-	local bg = create("Frame", {
-		Name = "Gradient",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = theme.White,
-		BorderSizePixel = 0,
-		Parent = group,
-	}, {
-		create("UIGradient", {
-			Color = ColorSequence.new(Color3.fromRGB(142, 45, 226), Color3.fromRGB(74, 0, 224)),
-		}),
-	})
-	local cover = create("Frame", {
-		Name = "Cover",
-		Position = UDim2.fromScale(-0.1, 0),
-		Size = UDim2.fromScale(1.2, 1),
-		BackgroundColor3 = Color3.fromRGB(0, 0, 0),
-		BorderSizePixel = 0,
-		ZIndex = 2,
-		Parent = group,
-	})
-	local btn = create("TextButton", {
-		Name = "Hit",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-		AutoButtonColor = false,
-		BorderSizePixel = 0,
-		Font = FONT_MEDIUM,
-		TextSize = 15,
-		TextColor3 = Color3.fromRGB(248, 248, 255),
-		Text = (opts.Icon and (opts.Icon .. "  ") or "") .. text,
-		ZIndex = 3,
-		Parent = group,
-	})
-	local prefix = opts.Icon and (opts.Icon .. "  ") or ""
-
-	win:_connect(btn.MouseEnter, function()
-		tween(cover, 0.4, { Position = UDim2.fromScale(1, 0) }, STYLE_QUART)
-	end)
-	win:_connect(btn.MouseLeave, function()
-		tween(cover, 0.4, { Position = UDim2.fromScale(-0.1, 0) }, STYLE_QUART)
-		tween(scale, 0.1, { Scale = 1 })
-	end)
-	win:_connect(btn.MouseButton1Down, function()
-		tween(scale, 0.08, { Scale = 0.95 })
-	end)
-	win:_connect(btn.MouseButton1Up, function()
-		tween(scale, 0.12, { Scale = 1 }, STYLE_BACK)
-	end)
-
-	return btn, function(newText)
-		btn.Text = prefix .. newText
-	end, bg
-end
-
--- 3D push button: raised face on a dark base, drops when pressed.
-function STYLES.Push(win, parent, text)
-	local base = create("TextButton", {
-		Name = "Hit",
-		Position = UDim2.fromOffset(0, 10),
-		Size = UDim2.new(1, 0, 0, 36),
-		BackgroundColor3 = Color3.fromRGB(0, 0, 0),
-		AutoButtonColor = false,
-		BorderSizePixel = 0,
-		Text = "",
-		Parent = parent,
-	}, { corner(10) })
-	local face = create("Frame", {
-		Name = "Face",
-		Position = UDim2.fromOffset(0, -4),
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = Color3.fromRGB(232, 232, 232),
-		BorderSizePixel = 0,
-		Parent = base,
-	}, { corner(10), stroke(Color3.fromRGB(0, 0, 0), 0, 2) })
-	local label = textLabel({
-		Name = "Label",
-		Size = UDim2.fromScale(1, 1),
-		Text = text,
-		Font = FONT_BOLD,
-		TextSize = 15,
-		TextColor3 = Color3.fromRGB(0, 0, 0),
-		TextXAlignment = Enum.TextXAlignment.Center,
-	})
-	label.Parent = face
-
-	win:_connect(base.MouseEnter, function()
-		tween(face, 0.1, { Position = UDim2.fromOffset(0, -6) })
-	end)
-	win:_connect(base.MouseLeave, function()
-		tween(face, 0.1, { Position = UDim2.fromOffset(0, -4) })
-	end)
-	win:_connect(base.MouseButton1Down, function()
-		tween(face, 0.06, { Position = UDim2.fromOffset(0, 0) })
-	end)
-	win:_connect(base.MouseButton1Up, function()
-		tween(face, 0.1, { Position = UDim2.fromOffset(0, -6) })
-	end)
-
-	return base, function(newText)
-		label.Text = newText
-	end
-end
-
--- Soft glow button: dark radial-ish body, light edge line that brightens on hover.
-function STYLES.Glow(win, parent, text)
-	local btn = create("TextButton", {
-		Name = "Hit",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = Color3.fromRGB(255, 255, 255),
-		AutoButtonColor = false,
-		BorderSizePixel = 0,
-		Font = FONT_MEDIUM,
-		TextSize = 15,
-		TextColor3 = Color3.fromRGB(168, 168, 168),
-		Text = text,
-		Parent = parent,
-	}, {
-		corner(8),
-		stroke(Color3.fromRGB(255, 255, 255), 0.9, 1),
-		create("UIGradient", {
-			Rotation = 90,
-			Color = ColorSequence.new({
-				ColorSequenceKeypoint.new(0, Color3.fromRGB(11, 21, 30)),
-				ColorSequenceKeypoint.new(0.45, Color3.fromRGB(11, 21, 30)),
-				ColorSequenceKeypoint.new(1, Color3.fromRGB(71, 81, 92)),
-			}),
-		}),
-	})
-	local scale = create("UIScale", { Scale = 1, Parent = btn })
-	local line = create("Frame", {
-		Name = "Edge",
-		Position = UDim2.new(0.15, 0, 1, -1),
-		Size = UDim2.new(0.7, 0, 0, 1),
-		BackgroundColor3 = Color3.fromRGB(255, 255, 255),
-		BackgroundTransparency = 0.8,
-		BorderSizePixel = 0,
-		Parent = btn,
-	}, {
-		create("UIGradient", {
-			Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 1),
-				NumberSequenceKeypoint.new(0.5, 0),
-				NumberSequenceKeypoint.new(1, 1),
-			}),
-		}),
-	})
-
-	win:_connect(btn.MouseEnter, function()
-		tween(scale, 0.35, { Scale = 1.02 }, STYLE_QUART)
-		tween(btn, 0.35, { TextColor3 = Color3.fromRGB(255, 255, 255) })
-		tween(line, 0.35, { BackgroundTransparency = 0 })
-	end)
-	win:_connect(btn.MouseLeave, function()
-		tween(scale, 0.35, { Scale = 1 }, STYLE_QUART)
-		tween(btn, 0.35, { TextColor3 = Color3.fromRGB(168, 168, 168) })
-		tween(line, 0.35, { BackgroundTransparency = 0.8 })
-	end)
-
-	return btn, function(newText)
-		btn.Text = newText
-	end
-end
 
 ----------------------------------------------------------------------
 -- Window
@@ -1324,13 +1028,10 @@ local function trimText(s)
 end
 
 ----------------------------------------------------------------------
--- Custom login image: Image = 123456 | "rbxassetid://123" | "https://host/pic.png"
--- Roblox cannot show a web link directly, so links are downloaded by the executor,
--- saved under NovaUI/ and loaded with getcustomasset. Anything that fails falls back
--- to the letter logo (never an error).
+-- Logo: Image = 123456 | "rbxassetid://123" | "logo.png" (a png in workspace/NovaUI) | { User = "Local" }
+-- Anything that fails falls back to the letter logo (never an error).
 ----------------------------------------------------------------------
 
-local MAX_IMAGE_BYTES = 8 * 1024 * 1024
 
 local function envFn(getter)
 	local ok, fn = pcall(getter)
@@ -1450,158 +1151,47 @@ local function uncRun(feature, name, quietMissing, ...)
 	return true, result
 end
 
--- Files the user drops into the executor's workspace folder (workspace/NovaUI/backgrounds).
--- A source like "intro.webm" or "NovaUI/backgrounds/intro.webm" is a plain file name in that folder: no
--- sub-folders, no "..", only letters, digits, space and - . _ ( ). Anything else is not treated as a file.
-local BG_FOLDER = "NovaUI/backgrounds"
-local BG_FILE_KINDS = { webm = "video", mp4 = "video", png = "image", jpg = "image", jpeg = "image" }
+-- The logo: an asset id, an avatar, or a PNG you drop into workspace/NovaUI (e.g. "logo.png").
+-- A file name is plain: letters, digits, space and - . _ ( ), no folders, no "..", must end in .png.
+local LOGO_FOLDER = "NovaUI"
 
-local function localBgFile(src)
+local function logoFile(src)
 	if type(src) ~= "string" or #src > 120 then
 		return nil
 	end
-	local name = string.match(src, "^NovaUI/backgrounds/(.+)$") or src
+	local name = string.match(src, "^NovaUI/(.+)$") or src
 	if string.find(name, "..", 1, true) or not string.match(name, "^[%w%-%._ %(%)]+$") then
 		return nil
 	end
-	local kind = BG_FILE_KINDS[string.lower(string.match(name, "%.(%w+)$") or "")]
-	if not kind then
+	if string.lower(string.match(name, "%.(%w+)$") or "") ~= "png" then
 		return nil
 	end
-	return BG_FOLDER .. "/" .. name, kind, name
+	return LOGO_FOLDER .. "/" .. name
 end
 
 -- done(asset) | done(nil, reason). A missing file and a broken executor function give different reasons.
-local function resolveLocalFile(path, done)
+local function resolveLogoFile(path, done)
 	if not uncFn("getcustomasset") then
-		return done(nil, "this executor has no getcustomasset, so files from the folder are unavailable: use an asset id instead (run unc_test.lua to confirm)")
+		return done(nil, "this executor has no getcustomasset, so a png from the folder can't load: use an asset id instead (run unc_test.lua to confirm)")
 	end
-	local okFile, exists = uncRun("background folder", "isfile", true, path)
+	local okFile, exists = uncRun("logo file", "isfile", true, path)
 	if okFile and exists == false then
-		return done(nil, "file not found: put it in workspace/" .. BG_FOLDER .. " (looked for " .. path .. ")")
+		return done(nil, "file not found: put it in workspace/" .. LOGO_FOLDER .. " (looked for " .. path .. ")")
 	end
-	local ok, asset, why = uncRun("background folder", "getcustomasset", false, path)
+	local ok, asset, why = uncRun("logo file", "getcustomasset", false, path)
 	if ok and type(asset) == "string" and asset ~= "" then
 		return done(asset)
 	elseif ok then
-		uncRecord("background folder", "getcustomasset", "silent", nil, "it returned " .. type(asset) .. " for " .. path)
-		return done(nil, "executor function 'getcustomasset' returned nothing for " .. path .. " (UNC / executor problem: it may refuse this file type)")
+		uncRecord("logo file", "getcustomasset", "silent", nil, "it returned " .. type(asset) .. " for " .. path)
+		return done(nil, "executor function 'getcustomasset' returned nothing for " .. path .. " (UNC / executor problem)")
 	end
 	return done(nil, tostring(why))
 end
 
-local function imageKind(data)
-	if string.sub(data, 1, 8) == "\137PNG\r\n\26\n" then
-		return "png"
-	end
-	if string.sub(data, 1, 3) == "\255\216\255" then
-		return "jpg"
-	end
-	return nil
-end
-
--- body, or nil + the raw reason (a refused game:HttpGet is the executor's / network's doing, not NovaUI's)
-local function downloadImage(url)
-	local ok, body = pcall(function()
-		return game:HttpGet(url)
-	end)
-	if ok and type(body) == "string" and body ~= "" then
-		return body
-	end
-	local reason = ok and "empty answer" or tostring(body)
-	local request = uncFn("request")
-	if request then
-		local ok2, res = pcall(request, { Url = url, Method = "GET" })
-		if ok2 and type(res) == "table" and res.StatusCode == 200 and type(res.Body) == "string" then
-			return res.Body
-		end
-		reason = ok2 and ("HTTP " .. tostring(type(res) == "table" and res.StatusCode or "?")) or tostring(res)
-	end
-	return nil, string.sub(reason, 1, 160)
-end
-
--- done(asset) on success, done(nil, reason) otherwise. May answer later (downloads run in a thread).
-local function resolveImage(src, done)
-	if type(src) == "number" then
-		if src > 0 and src == math.floor(src) then
-			return done("rbxassetid://" .. string.format("%d", src))
-		end
-		return done(nil, "invalid asset id")
-	end
-	if type(src) ~= "string" or src == "" then
-		return done(nil, "Image must be an asset id or an https link")
-	end
-	if string.match(src, "^%d+$") then
-		return done("rbxassetid://" .. src)
-	end
-	if string.match(src, "^rbxassetid://%d+$") then
-		return done(src)
-	end
-	local localPath, localKind = localBgFile(src)
-	if localPath then
-		if localKind ~= "image" then
-			return done(nil, "that file is a video, not an image")
-		end
-		return resolveLocalFile(localPath, done)
-	end
-	if not string.match(src, "^https?://[%w%-%._~:/%?#@!$&'()*+,;=%%]+$") or #src > 2000 then
-		return done(nil, "unsupported image source (use an asset id, an http/https link, or a file name from workspace/NovaUI/backgrounds)")
-	end
-	if not uncFn("writefile") or not uncFn("getcustomasset") then
-		return done(nil, "this executor can't load images from links (needs writefile + getcustomasset); use an rbxassetid instead")
-	end
-	-- the file name comes from a hash, never from the link
-	local base = "NovaUI/img_" .. string.sub(sha256(src), 1, 24)
-	task.spawn(function()
-		local path = nil
-		for _, ext in ipairs({ "png", "jpg" }) do
-			local ok, exists = uncRun("images", "isfile", true, base .. "." .. ext)
-			if ok and exists then
-				path = base .. "." .. ext
-			end
-		end
-		if not path then
-			local data, why = downloadImage(src)
-			if not data then
-				return done(nil, "download failed (" .. tostring(why) .. ")")
-			end
-			if #data > MAX_IMAGE_BYTES then
-				return done(nil, "image too large (max 8 MB)")
-			end
-			local kind = imageKind(data)
-			if not kind then
-				return done(nil, "not a PNG or JPEG (Roblox cannot show webp/gif)")
-			end
-			local okFolder, hasFolder = uncRun("images", "isfolder", true, "NovaUI")
-			if not (okFolder and hasFolder) then
-				uncRun("images", "makefolder", true, "NovaUI")
-			end
-			path = base .. "." .. kind
-			local okWrite, _, whyWrite = uncRun("images", "writefile", false, path, data)
-			if not okWrite then
-				return done(nil, "could not save the image: " .. tostring(whyWrite))
-			end
-		end
-		local ok, asset, why = uncRun("images", "getcustomasset", false, path)
-		if ok and type(asset) == "string" and asset ~= "" then
-			done(asset)
-		elseif ok then
-			uncRecord("images", "getcustomasset", "silent", nil, "it returned " .. type(asset) .. " for " .. path)
-			done(nil, "could not load the image: executor function 'getcustomasset' returned nothing for the saved file")
-		else
-			done(nil, "could not load the image: " .. tostring(why))
-		end
-	end)
-end
-
--- Alternatives that never touch the network or the executor's file functions:
---   Image = { Pixels = { W, H, Data } }      a small picture embedded in the script (tools/novaui_tool.py makes it)
---   Image = { User = 1234 }                  Roblox avatar head shot of that user (also Game / Group / Asset = id)
---   Image = { User = "Local" }               the avatar of whoever is playing (the local player), whoever they are
---   Image = "rbxthumb://type=..." or "rbxasset://..." strings
---   Image = { "https://...", 12345, { Pixels = ... } }   a fallback list, tried in order
--- done(asset) | done(nil, reason) | done(nil, nil, pixels)
-local validPixels, renderPixels
+--   Image = 1234567890 / "rbxassetid://1234567890"   a Roblox image
+--   Image = "logo.png"                                  a png in workspace/NovaUI
+--   Image = { User = "Local" }                          the avatar of whoever is playing
+--   Image = { User = 1234 }                             one fixed user (also Game / Group / Asset = id)
 local THUMB_KINDS = {
 	User = "AvatarHeadShot", Game = "GameIcon", Group = "GroupIcon", Asset = "Asset",
 }
@@ -1617,19 +1207,30 @@ local function localUserId()
 	return nil
 end
 
+-- done(asset) on success, done(nil, reason) otherwise
 local resolveImageAny
 function resolveImageAny(src, done)
-	if type(src) == "string" and string.match(src, "^rbxthumb://type=%a+&id=%d+[%w=&_]*$") then
-		return done(src)
+	if type(src) == "number" then
+		if src > 0 and src == math.floor(src) then
+			return done("rbxassetid://" .. string.format("%d", src))
+		end
+		return done(nil, "invalid asset id")
+	end
+	if type(src) == "string" then
+		if string.match(src, "^%d+$") then
+			return done("rbxassetid://" .. src)
+		end
+		if string.match(src, "^rbxassetid://%d+$") or string.match(src, "^rbxthumb://type=%a+&id=%d+[%w=&_]*$") then
+			return done(src)
+		end
+		local path = logoFile(src)
+		if path then
+			return resolveLogoFile(path, done)
+		end
+		return done(nil, 'Image must be an asset id, { User = "Local" }, or a png file name from workspace/NovaUI')
 	end
 	if type(src) ~= "table" then
-		return resolveImage(src, done)
-	end
-	if src.Pixels ~= nil then
-		if validPixels(src.Pixels) then
-			return done(nil, nil, src.Pixels)
-		end
-		return done(nil, "Pixels must be { W, H, Data } with W*H*6 hex digits (max 64 x 64)")
+		return done(nil, 'Image must be an asset id, { User = "Local" }, or a png file name from workspace/NovaUI')
 	end
 	for key, kind in pairs(THUMB_KINDS) do
 		local id = src[key]
@@ -1647,135 +1248,102 @@ function resolveImageAny(src, done)
 			return done(string.format("rbxthumb://type=%s&id=%d&w=150&h=150", kind, id))
 		end
 	end
-	if #src == 0 then
-		return done(nil, "empty image list")
-	end
-	-- fallback list: first one that works wins
-	local index, lastWhy = 0, "no image worked"
-	local function nextOne()
-		index = index + 1
-		if index > #src or index > 8 then
-			return done(nil, lastWhy)
-		end
-		resolveImageAny(src[index], function(asset, why, px)
-			if asset or px then
-				return done(asset, why, px)
-			end
-			lastWhy = why or lastWhy
-			nextOne()
-		end)
-	end
-	nextOne()
+	return done(nil, 'Image must be an asset id, { User = "Local" }, or a png file name from workspace/NovaUI')
 end
 
--- Filled accent button with a bold white label. The gradient lives on its own frame
--- (a UIGradient on the button itself would tint the label too).
--- Returns the clickable TextButton and its holder frame.
-local function primaryButton(win, parent, text, x, y, w, h)
-	local theme = win.Theme
-	local top = readableFill(theme.Accent)
-	local holder = create("Frame", {
-		Name = "Primary",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromOffset(x + w / 2, y + h / 2),
-		Size = UDim2.fromOffset(w, h),
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
+
+----------------------------------------------------------------------
+-- Shared bits: recolour hooks, gradient border, logo
+----------------------------------------------------------------------
+
+-- fn() runs again after every recolour (for colours that are derived from the theme, not copied).
+function Library:_themed(fn)
+	table.insert(self._themeHooks, fn)
+end
+
+-- Thin accent -> ice border.
+function Library:_addEdge(parent)
+	local theme = self.Theme
+	local line = create("UIStroke", {
+		Color = GRAD_BASE,
+		Thickness = 1,
+		Transparency = 0.2,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 		Parent = parent,
 	})
-	local scale = create("UIScale", { Scale = 1, Parent = holder })
-	local fill = create("Frame", {
-		Name = "Fill",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = WHITE,
+	local grad = create("UIGradient", { Rotation = 35, Parent = line })
+	local function paint()
+		grad.Color = ColorSequence.new(theme.Accent, mix(theme.Accent, ICE, 0.65))
+	end
+	paint()
+	self:_themed(paint)
+	return line
+end
+
+-- A square logo: the first letter on the accent; the picture replaces it once options.Image loads.
+function Library:_addLogo(parent, size, pos, radius, textSize)
+	local theme = self.Theme
+	local holder = create("Frame", {
+		Name = "Logo",
+		Position = pos,
+		Size = UDim2.fromOffset(size, size),
+		BackgroundColor3 = readableFill(theme.Accent),
 		BorderSizePixel = 0,
-		Parent = holder,
-	}, {
-		corner(10),
-		create("UIGradient", { Rotation = 90, Color = ColorSequence.new(top, mix(top, BLACK, 0.25)) }),
-	})
-	local ring = create("UIStroke", {
-		Color = theme.AccentLight,
-		Transparency = 0.55,
-		Thickness = 2,
-		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-		Parent = fill,
-	})
-	local btn = create("TextButton", {
-		Name = "Hit",
+		Parent = parent,
+	}, { corner(radius) })
+	local letter = textLabel({
+		Name = "LogoText",
 		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-		AutoButtonColor = false,
-		BorderSizePixel = 0,
+		Text = string.upper(string.sub(self._title, 1, 1)),
 		Font = FONT_BOLD,
-		TextSize = 16,
-		TextColor3 = WHITE,
-		Text = text,
+		TextSize = textSize,
+		TextColor3 = ON_ACCENT,
+		TextXAlignment = Enum.TextXAlignment.Center,
 		ZIndex = 2,
 		Parent = holder,
 	})
-	win:_connect(btn.MouseEnter, function()
-		tween(scale, 0.15, { Scale = 1.03 })
-		tween(ring, 0.15, { Transparency = 0.1 })
+	local image = create("ImageLabel", {
+		Name = "LogoImage",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Image = self._logoAsset or "",
+		ImageTransparency = self._logoAsset and 0 or 1,
+		ScaleType = Enum.ScaleType.Crop,
+		ZIndex = 3,
+		Parent = holder,
+	}, { corner(radius) })
+	if self._logoAsset then
+		letter.TextTransparency = 1
+	end
+	table.insert(self._logos, { image = image, letter = letter })
+	self:_themed(function()
+		holder.BackgroundColor3 = readableFill(theme.Accent)
 	end)
-	win:_connect(btn.MouseLeave, function()
-		tween(scale, 0.15, { Scale = 1 })
-		tween(ring, 0.15, { Transparency = 0.55 })
-	end)
-	win:_connect(btn.MouseButton1Down, function()
-		tween(scale, 0.08, { Scale = 0.97 })
-	end)
-	win:_connect(btn.MouseButton1Up, function()
-		tween(scale, 0.12, { Scale = 1.03 }, STYLE_BACK)
-	end)
-	return btn, holder
+	return holder
 end
 
-local function secondaryButton(win, parent, text, x, y, w, h)
-	local theme = win.Theme
-	local btn = create("TextButton", {
-		Name = "Secondary",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromOffset(x + w / 2, y + h / 2),
-		Size = UDim2.fromOffset(w, h),
-		BackgroundColor3 = theme.Element,
-		AutoButtonColor = false,
-		BorderSizePixel = 0,
-		Font = FONT_BOLD,
-		TextSize = 14,
-		TextColor3 = legible(theme.Text, theme.Element, 9),
-		Text = text,
-		Parent = parent,
-	}, { corner(10), stroke(theme.Accent, 0.4, 1) })
-	local scale = create("UIScale", { Scale = 1, Parent = btn })
-	win:_connect(btn.MouseEnter, function()
-		tween(btn, 0.15, { BackgroundColor3 = theme.ElementHover })
-		tween(scale, 0.15, { Scale = 1.03 })
-	end)
-	win:_connect(btn.MouseLeave, function()
-		tween(btn, 0.15, { BackgroundColor3 = theme.Element })
-		tween(scale, 0.15, { Scale = 1 })
-	end)
-	return btn
-end
+----------------------------------------------------------------------
+-- Enter screen: a small draggable card. Enter -> [key] -> the window opens where the card was left.
+----------------------------------------------------------------------
 
 -- keyCfg: nil (no key system) or the table from prepareKeySystem.
--- startAtKey: skip the Enter step and the loading bar (Loader = false with a key system).
+-- startAtKey: skip the Enter step and show the key screen straight away (Loader = false with a key system).
 function Library:_buildLoader(options, keyCfg, startAtKey)
 	local theme = self.Theme
 	local title = tostring(options.Title or "NovaUI")
 	local toggleName = (options.ToggleKey and options.ToggleKey.Name) or "RightShift"
 	local current = startAtKey and "Key" or "Welcome"
-	local interactive = { Welcome = {}, Key = {}, Load = {} }
+	local interactive = { Welcome = {}, Key = {} }
 
-	-- Every colour on this screen is contrast-checked against what it sits on, whatever the theme.
+	-- Every colour here is contrast-checked against what it sits on, whatever the theme.
 	local dark = luminance(theme.Background) <= 0.5
-	local cardBg = dark and mix(theme.Background, WHITE, 0.06) or theme.Background
-	local boxBg = dark and mix(cardBg, BLACK, 0.30) or WHITE -- inset field: darker than the card so light text pops
+	local cardBg = theme.Background
+	local boxBg = dark and mix(cardBg, BLACK, 0.35) or WHITE -- inset field: darker than the card so the text pops
 	local textMain = legible(theme.Text, cardBg, 9)
-	local textSub = legible(mix(theme.Text, cardBg, 0.22), cardBg, 4.5)
+	local textSub = legible(mix(theme.Text, cardBg, 0.3), cardBg, 4.5)
 	local boxText = legible(theme.Text, boxBg, 9)
-	local boxHint = legible(mix(theme.Text, boxBg, 0.3), boxBg, 4.5)
+	local boxHint = legible(mix(theme.Text, boxBg, 0.35), boxBg, 4.5)
 	local colBad = legible(COLOR_BAD, cardBg, 4.5)
 	local colGood = legible(COLOR_GOOD, cardBg, 4.5)
 
@@ -1786,152 +1354,70 @@ function Library:_buildLoader(options, keyCfg, startAtKey)
 		Size = UDim2.fromOffset(CARD_W, CARD_H[current]),
 		BackgroundColor3 = cardBg,
 		BorderSizePixel = 0,
+		GroupTransparency = 1,
 		Parent = self.Gui,
-	}, { corner(18), stroke(theme.Accent, 0.35, 1) })
-	-- soft accent glow across the top of the card
-	create("Frame", {
-		Name = "Glow",
-		Size = UDim2.new(1, 0, 0, 120),
-		BackgroundColor3 = theme.Accent,
-		BorderSizePixel = 0,
-		Parent = card,
-	}, {
-		create("UIGradient", {
-			Rotation = 90,
-			Transparency = NumberSequence.new(0.72, 1),
-		}),
-	})
+	}, { corner(14) })
+	self:_addEdge(card)
 	self._loaderScale = create("UIScale", { Scale = 1, Parent = card })
+	tween(card, 0.3, { GroupTransparency = 0 })
 
-	-- grip: tells people the card can be dragged
-	create("Frame", {
-		Name = "Grip",
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 10),
-		Size = UDim2.fromOffset(40, 4),
-		BackgroundColor3 = theme.Muted,
-		BackgroundTransparency = 0.5,
-		BorderSizePixel = 0,
-		Parent = card,
-	}, { pillCorner() })
-
-	local closeBtn = create("TextButton", {
-		Name = "CardClose",
-		Position = UDim2.new(1, -38, 0, 10),
-		Size = UDim2.fromOffset(28, 28),
-		BackgroundTransparency = 1,
-		AutoButtonColor = false,
-		BorderSizePixel = 0,
-		Font = FONT_BOLD,
-		TextSize = 20,
-		TextColor3 = textSub,
-		Text = "×",
-		ZIndex = 3,
-		Parent = card,
-	})
-	self:_connect(closeBtn.MouseEnter, function()
-		tween(closeBtn, 0.12, { TextColor3 = colBad })
-	end)
-	self:_connect(closeBtn.MouseLeave, function()
-		tween(closeBtn, 0.12, { TextColor3 = textSub })
-	end)
-	self:_connect(closeBtn.Activated, function()
-		self:Close()
-	end)
-
-	local logoFill = readableFill(theme.Accent)
-	create("Frame", {
-		Name = "Logo",
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 26),
-		Size = UDim2.fromOffset(56, 56),
-		BackgroundColor3 = WHITE,
-		BorderSizePixel = 0,
-		Parent = card,
-	}, {
-		corner(16),
-		stroke(theme.AccentLight, 0.4, 2),
-		create("UIGradient", { Rotation = 90, Color = ColorSequence.new(logoFill, mix(logoFill, BLACK, 0.25)) }),
-	})
-	local logoLetter = textLabel({
-		Name = "LogoText",
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 26),
-		Size = UDim2.fromOffset(56, 56),
-		Text = string.upper(string.sub(title, 1, 1)),
-		Font = FONT_BOLD,
-		TextSize = 28,
-		TextColor3 = WHITE,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		ZIndex = 2,
-		Parent = card,
-	})
-	if options.Image ~= nil or options.Logo ~= nil then
-		local logoImage = create("ImageLabel", {
-			Name = "LogoImage",
-			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.new(0.5, 0, 0, 26),
-			Size = UDim2.fromOffset(56, 56),
-			BackgroundTransparency = 1,
-			BorderSizePixel = 0,
-			Image = "",
-			ImageTransparency = 1,
-			ScaleType = Enum.ScaleType.Crop,
-			ZIndex = 3,
-			Parent = card,
-		}, { corner(16) })
-		resolveImageAny(options.Image ~= nil and options.Image or options.Logo, function(asset, why, px)
-			if self._destroyed then
-				return
-			end
-			if px then
-				local holder = create("CanvasGroup", {
-					Name = "LogoPixels",
-					AnchorPoint = Vector2.new(0.5, 0),
-					Position = UDim2.new(0.5, 0, 0, 26),
-					Size = UDim2.fromOffset(56, 56),
-					BackgroundTransparency = 1,
-					BorderSizePixel = 0,
-					GroupTransparency = 1,
-					ZIndex = 3,
-					Parent = card,
-				}, { corner(16) })
-				renderPixels(holder, px)
-				tween(holder, 0.3, { GroupTransparency = 0 })
-				tween(logoLetter, 0.3, { TextTransparency = 1 })
-				return
-			end
-			if not asset then
-				warn("[NovaUI] Image: " .. tostring(why))
-				return
-			end
-			logoImage.Image = asset
-			tween(logoImage, 0.3, { ImageTransparency = 0 })
-			tween(logoLetter, 0.3, { TextTransparency = 1 })
-		end)
-	end
+	-- header: logo, name, one line under it, close
+	self:_addLogo(card, 36, UDim2.fromOffset(18, 16), 9, 19)
 	textLabel({
 		Name = "Title",
-		Position = UDim2.fromOffset(0, 92),
-		Size = UDim2.new(1, 0, 0, 30),
+		Position = UDim2.fromOffset(64, 15),
+		Size = UDim2.new(1, -112, 0, 20),
 		Text = title,
 		Font = FONT_BOLD,
-		TextSize = 24,
+		TextSize = 16,
 		TextColor3 = textMain,
-		TextXAlignment = Enum.TextXAlignment.Center,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Parent = card,
 	})
 	local subtitle = textLabel({
 		Name = "Subtitle",
-		Position = UDim2.fromOffset(0, 124),
-		Size = UDim2.new(1, 0, 0, 20),
+		Position = UDim2.fromOffset(64, 36),
+		Size = UDim2.new(1, -112, 0, 16),
 		Text = options.Subtitle or "Click Enter to continue",
-		TextSize = 14,
-		Font = FONT_MEDIUM,
+		Font = FONT_REGULAR,
+		TextSize = 12,
 		TextColor3 = textSub,
-		TextXAlignment = Enum.TextXAlignment.Center,
 		TextTruncate = Enum.TextTruncate.AtEnd,
+		Parent = card,
+	})
+	local closeRing = stroke(theme.Stroke, 0.85, 1)
+	local closeBtn = create("TextButton", {
+		Name = "CardClose",
+		Position = UDim2.new(1, -40, 0, 16),
+		Size = UDim2.fromOffset(24, 24),
+		BackgroundTransparency = 1,
+		AutoButtonColor = false,
+		BorderSizePixel = 0,
+		Font = FONT_BOLD,
+		TextSize = 15,
+		TextColor3 = textSub,
+		Text = "×",
+		ZIndex = 3,
+		Parent = card,
+	}, { pillCorner(), closeRing })
+	self:_connect(closeBtn.MouseEnter, function()
+		tween(closeBtn, 0.12, { TextColor3 = colBad })
+		tween(closeRing, 0.12, { Transparency = 0.2, Color = colBad })
+	end)
+	self:_connect(closeBtn.MouseLeave, function()
+		tween(closeBtn, 0.12, { TextColor3 = textSub })
+		tween(closeRing, 0.12, { Transparency = 0.85, Color = theme.Stroke })
+	end)
+	self:_connect(closeBtn.Activated, function()
+		self:Close()
+	end)
+	create("Frame", {
+		Name = "Divider",
+		Position = UDim2.fromOffset(18, 66),
+		Size = UDim2.new(1, -36, 0, 1),
+		BackgroundColor3 = theme.Stroke,
+		BackgroundTransparency = 0.92,
+		BorderSizePixel = 0,
 		Parent = card,
 	})
 
@@ -1947,43 +1433,100 @@ function Library:_buildLoader(options, keyCfg, startAtKey)
 			Parent = card,
 		})
 	end
-	local welcome = stageFrame("Welcome", 82, current == "Welcome")
-	local keyStage = stageFrame("KeyStage", 176, current == "Key")
-	local loadStage = stageFrame("LoadStage", 82, false)
-	local stages = { Welcome = welcome, Key = keyStage, Load = loadStage }
+	local welcome = stageFrame("Welcome", 70, current == "Welcome")
+	local keyStage = stageFrame("KeyStage", 172, current == "Key")
+	local stages = { Welcome = welcome, Key = keyStage }
 
-	-- welcome stage ------------------------------------------------------
-	local enterBtn = primaryButton(self, welcome, "Enter  ›", 0, 0, STAGE_W, 48)
+	-- buttons: one filled (the main action), one outlined ------------------
+	local function filledButton(parent, text, x, y, w, h)
+		local fill = readableFill(theme.Accent)
+		local btn = create("TextButton", {
+			Name = "Primary",
+			Position = UDim2.fromOffset(x, y),
+			Size = UDim2.fromOffset(w, h),
+			BackgroundColor3 = fill,
+			AutoButtonColor = false,
+			BorderSizePixel = 0,
+			Font = FONT_BOLD,
+			TextSize = 14,
+			TextColor3 = ON_ACCENT,
+			Text = text,
+			Parent = parent,
+		}, { corner(9) })
+		self:_connect(btn.MouseEnter, function()
+			tween(btn, 0.12, { BackgroundColor3 = mix(readableFill(theme.Accent), WHITE, 0.14) })
+		end)
+		self:_connect(btn.MouseLeave, function()
+			tween(btn, 0.12, { BackgroundColor3 = readableFill(theme.Accent) })
+		end)
+		self:_connect(btn.MouseButton1Down, function()
+			tween(btn, 0.06, { BackgroundColor3 = mix(readableFill(theme.Accent), BLACK, 0.2) })
+		end)
+		self:_connect(btn.MouseButton1Up, function()
+			tween(btn, 0.1, { BackgroundColor3 = mix(readableFill(theme.Accent), WHITE, 0.14) })
+		end)
+		self:_themed(function()
+			btn.BackgroundColor3 = readableFill(theme.Accent)
+		end)
+		return btn
+	end
+	local function outlineButton(parent, text, x, y, w, h)
+		local ring = stroke(theme.Accent, 0.45, 1)
+		local btn = create("TextButton", {
+			Name = "Secondary",
+			Position = UDim2.fromOffset(x, y),
+			Size = UDim2.fromOffset(w, h),
+			BackgroundColor3 = boxBg,
+			AutoButtonColor = false,
+			BorderSizePixel = 0,
+			Font = FONT_BOLD,
+			TextSize = 13,
+			TextColor3 = boxText,
+			Text = text,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Parent = parent,
+		}, { corner(9), ring })
+		self:_connect(btn.MouseEnter, function()
+			tween(ring, 0.12, { Transparency = 0.1 })
+		end)
+		self:_connect(btn.MouseLeave, function()
+			tween(ring, 0.12, { Transparency = 0.45 })
+		end)
+		return btn
+	end
+
+	-- welcome stage -----------------------------------------------------
+	local enterBtn = filledButton(welcome, "Enter  ›", 0, 0, STAGE_W, 40)
 	interactive.Welcome[1] = enterBtn
 	textLabel({
 		Name = "Hint",
-		Position = UDim2.fromOffset(0, 62),
+		Position = UDim2.fromOffset(0, 50),
 		Size = UDim2.new(1, 0, 0, 16),
 		Text = "Drag to move  ·  " .. toggleName .. " hides the menu",
-		Font = FONT_MEDIUM,
-		TextSize = 12,
+		Font = FONT_REGULAR,
+		TextSize = 11,
 		TextColor3 = textSub,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Parent = welcome,
 	})
 
-	-- key stage ----------------------------------------------------------
-	local boxHome = UDim2.fromOffset(0, 22)
+	-- key stage ---------------------------------------------------------
+	local boxHome = UDim2.fromOffset(0, 20)
 	textLabel({
 		Name = "KeyLabel",
-		Size = UDim2.new(1, 0, 0, 16),
+		Size = UDim2.new(1, 0, 0, 14),
 		Text = "ACCESS KEY",
 		Font = FONT_BOLD,
-		TextSize = 12,
+		TextSize = 11,
 		TextColor3 = textSub,
 		Parent = keyStage,
 	})
-	local boxStroke = stroke(theme.Accent, 0.55, 1)
+	local boxStroke = stroke(theme.Accent, 0.6, 1)
 	local box = create("TextBox", {
 		Name = "KeyBox",
 		Position = boxHome,
-		Size = UDim2.fromOffset(STAGE_W, 46),
+		Size = UDim2.fromOffset(STAGE_W, 40),
 		BackgroundColor3 = boxBg,
 		BorderSizePixel = 0,
 		ClearTextOnFocus = false,
@@ -1992,27 +1535,88 @@ function Library:_buildLoader(options, keyCfg, startAtKey)
 		PlaceholderColor3 = boxHint,
 		Text = "",
 		TextColor3 = boxText,
-		TextSize = 16,
+		TextSize = 14,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		Parent = keyStage,
-	}, { corner(10), padding(14, 0, 14, 0), boxStroke })
+	}, { corner(9), padding(14, 0, 14, 0), boxStroke })
 	local hasLink = keyCfg ~= nil and keyCfg.link ~= nil
-	local verifyW = hasLink and 176 or STAGE_W
-	local verifyBtn = primaryButton(self, keyStage, "Verify", 0, 80, verifyW, 46)
-	interactive.Key[1] = box
-	interactive.Key[2] = verifyBtn
+	local linkW = 112
+	local verifyW = hasLink and (STAGE_W - linkW - 8) or STAGE_W
 	local linkBtn = nil
 	if hasLink then
-		linkBtn = secondaryButton(self, keyStage, keyCfg.linkText, verifyW + 8, 80, STAGE_W - verifyW - 8, 46)
+		linkBtn = outlineButton(keyStage, keyCfg.linkText, 0, 70, linkW, 38)
 		interactive.Key[3] = linkBtn
+	end
+	local verifyBtn = filledButton(keyStage, "Unlock", hasLink and (linkW + 8) or 0, 70, verifyW, 38)
+	interactive.Key[1] = box
+	interactive.Key[2] = verifyBtn
+
+	-- "remember my key": the key is checked again every time, the file only saves the typing
+	local keyFile = nil
+	if keyCfg and options.RememberKey ~= false and uncFn("writefile") and uncFn("readfile") then
+		local slug = string.sub((string.gsub(string.lower(title), "[^%w]+", "_")), 1, 24)
+		keyFile = "NovaUI/key_" .. (slug ~= "" and slug or "hub") .. ".txt"
+	end
+	local remember = keyFile ~= nil
+	local rememberBox, rememberBoxStroke, rememberCheck
+	local msgY = 118
+	if keyFile then
+		msgY = 140
+		local rememberBtn = create("TextButton", {
+			Name = "Remember",
+			Position = UDim2.fromOffset(0, 116),
+			Size = UDim2.fromOffset(STAGE_W, 20),
+			BackgroundTransparency = 1,
+			AutoButtonColor = false,
+			BorderSizePixel = 0,
+			Text = "",
+			Parent = keyStage,
+		})
+		rememberBoxStroke = stroke(theme.Accent, 0, 1)
+		rememberBox = create("Frame", {
+			Name = "RememberBox",
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, 0, 0.5, 0),
+			Size = UDim2.fromOffset(16, 16),
+			BackgroundColor3 = theme.Accent,
+			BorderSizePixel = 0,
+			Parent = rememberBtn,
+		}, { corner(5), rememberBoxStroke })
+		rememberCheck = textLabel({
+			Name = "RememberCheck",
+			Size = UDim2.fromScale(1, 1),
+			Text = "✓",
+			Font = FONT_BOLD,
+			TextSize = 12,
+			TextColor3 = luminance(theme.Accent) > 0.6 and BLACK or ON_ACCENT,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Parent = rememberBox,
+		})
+		textLabel({
+			Name = "RememberText",
+			Position = UDim2.fromOffset(24, 0),
+			Size = UDim2.new(1, -24, 1, 0),
+			Text = "Remember my key on this device",
+			Font = FONT_REGULAR,
+			TextSize = 12,
+			TextColor3 = textSub,
+			Parent = rememberBtn,
+		})
+		interactive.Key[4] = rememberBtn
+		self:_connect(rememberBtn.Activated, function()
+			remember = not remember
+			tween(rememberBox, 0.12, { BackgroundColor3 = remember and theme.Accent or boxBg })
+			tween(rememberBoxStroke, 0.12, { Transparency = remember and 0 or 0.6 })
+			tween(rememberCheck, 0.12, { TextTransparency = remember and 0 or 1 })
+		end)
 	end
 	local msg = textLabel({
 		Name = "Message",
-		Position = UDim2.fromOffset(0, 134),
-		Size = UDim2.new(1, 0, 0, 40),
+		Position = UDim2.fromOffset(0, msgY),
+		Size = UDim2.new(1, 0, 0, 30),
 		Text = "",
 		Font = FONT_MEDIUM,
-		TextSize = 14,
+		TextSize = 12,
 		TextWrapped = true,
 		TextColor3 = textSub,
 		TextXAlignment = Enum.TextXAlignment.Center,
@@ -2023,35 +1627,32 @@ function Library:_buildLoader(options, keyCfg, startAtKey)
 		msg.TextColor3 = (kind == "bad" and colBad) or (kind == "good" and colGood) or textSub
 	end
 
-	-- loading stage ------------------------------------------------------
-	local barBack = create("Frame", {
-		Name = "BarBack",
-		Position = UDim2.fromOffset(0, 24),
-		Size = UDim2.fromOffset(STAGE_W, 6),
-		BackgroundColor3 = theme.Off,
-		BorderSizePixel = 0,
-		Parent = loadStage,
-	}, { pillCorner() })
-	local barFill = create("Frame", {
-		Name = "BarFill",
-		Size = UDim2.fromScale(0, 1),
-		BackgroundColor3 = theme.Accent,
-		BorderSizePixel = 0,
-		Parent = barBack,
-	}, { pillCorner() })
-	local status = textLabel({
-		Name = "Status",
-		Position = UDim2.fromOffset(0, 40),
-		Size = UDim2.new(1, 0, 0, 18),
-		Text = "",
-		TextSize = 13,
-		Font = FONT_MEDIUM,
-		TextColor3 = textSub,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		Parent = loadStage,
-	})
+	-- the saved key (if any) is read now, used when the key screen opens
+	local savedKey = nil
+	if keyFile then
+		local okExists, exists = uncRun("saved key", "isfile", true, keyFile)
+		if okExists and exists == true then
+			local okRead, text = uncRun("saved key", "readfile", true, keyFile)
+			if okRead and type(text) == "string" then
+				text = trimText(text)
+				if text ~= "" and #text <= MAX_KEY_LEN then
+					savedKey = text
+				end
+			end
+		end
+	end
+	local function writeSaved(text)
+		if not keyFile then
+			return
+		end
+		local okDir, isDir = uncRun("saved key", "isfolder", true, "NovaUI")
+		if okDir and isDir == false then
+			uncRun("saved key", "makefolder", true, "NovaUI")
+		end
+		uncRun("saved key", "writefile", false, keyFile, text)
+	end
 
-	-- stage switching ----------------------------------------------------
+	-- stage switching ---------------------------------------------------
 	local function showStage(name, instant)
 		current = name
 		self._loaderStage = name
@@ -2089,7 +1690,7 @@ function Library:_buildLoader(options, keyCfg, startAtKey)
 	local function overInteractive(input)
 		local px, py = input.Position.X, input.Position.Y
 		local targets = { closeBtn }
-		for _, obj in ipairs(interactive[current]) do
+		for _, obj in pairs(interactive[current]) do
 			table.insert(targets, obj)
 		end
 		for _, obj in ipairs(targets) do
@@ -2104,8 +1705,8 @@ function Library:_buildLoader(options, keyCfg, startAtKey)
 
 	-- open the real window where the card was left ------------------------
 	local function openMain()
-		tween(card, 0.25, { GroupTransparency = 1 })
-		task.wait(0.25)
+		tween(card, 0.2, { GroupTransparency = 1 })
+		task.wait(0.2)
 		if self._destroyed then
 			return
 		end
@@ -2117,36 +1718,23 @@ function Library:_buildLoader(options, keyCfg, startAtKey)
 		runGated(self, options.OnEnter, self)
 	end
 
-	local function runLoading()
-		showStage("Load")
-		barFill.Size = UDim2.fromScale(0, 1)
-		tween(barFill, 1.65, { Size = UDim2.fromScale(1, 1) }, STYLE_QUAD, DIR_INOUT)
-		task.spawn(function()
-			for _, step in ipairs({ "Loading modules", "Building interface", "Almost ready" }) do
-				if self._destroyed then
-					return
-				end
-				status.Text = step
-				task.wait(0.55)
-			end
-			if self._destroyed then
-				return
-			end
-			openMain()
-		end)
-	end
-
 	-- key entry ----------------------------------------------------------
 	local fails, lockedUntil, lockLevel, lockToken = 0, 0, 0, 0
 	local busy, attemptId = false, 0
 
 	local function shake()
+		tween(boxStroke, 0.1, { Color = colBad, Transparency = 0 })
+		task.delay(0.6, function()
+			if not self._destroyed then
+				tween(boxStroke, 0.2, { Color = theme.Accent, Transparency = 0.6 })
+			end
+		end)
 		task.spawn(function()
 			for _, dx in ipairs({ 8, -8, 5, -5, 0 }) do
 				if self._destroyed then
 					return
 				end
-				tween(box, 0.05, { Position = UDim2.fromOffset(dx, 22) })
+				tween(box, 0.05, { Position = UDim2.fromOffset(dx, 20) })
 				task.wait(0.05)
 			end
 		end)
@@ -2174,7 +1762,8 @@ function Library:_buildLoader(options, keyCfg, startAtKey)
 		end)
 	end
 
-	local function submit()
+	-- fromSaved: the key came from the file, so a wrong one is not counted as a failed attempt
+	local function submit(fromSaved)
 		if self._destroyed or isUnlocked(self) or busy or not keyCfg then
 			return
 		end
@@ -2196,13 +1785,13 @@ function Library:_buildLoader(options, keyCfg, startAtKey)
 		attemptId = attemptId + 1
 		local id = attemptId
 		verifyBtn.Text = "Checking..."
-		setMsg("Checking key...", "muted")
+		setMsg(fromSaved == true and "Checking your saved key..." or "Checking key...", "muted")
 		-- a Validate that never answers must not freeze the screen
 		task.delay(keyCfg.timeout, function()
 			if not self._destroyed and busy and attemptId == id then
 				attemptId = attemptId + 1
 				busy = false
-				verifyBtn.Text = "Verify"
+				verifyBtn.Text = "Unlock"
 				setMsg("No answer from the key server. Try again.", "bad")
 			end
 		end)
@@ -2212,19 +1801,32 @@ function Library:_buildLoader(options, keyCfg, startAtKey)
 				return
 			end
 			busy = false
-			verifyBtn.Text = "Verify"
+			verifyBtn.Text = "Unlock"
 			if ok then
 				setMsg("Key accepted", "good")
+				tween(boxStroke, 0.15, { Color = colGood, Transparency = 0 })
+				if keyFile then
+					if remember then
+						if input ~= savedKey then
+							writeSaved(input)
+						end
+					elseif savedKey then
+						writeSaved("")
+					end
+				end
 				unlockWindow(self, payload)
-				task.delay(0.55, function()
-					if self._destroyed then
-						return
-					end
-					if startAtKey then
+				task.delay(0.45, function()
+					if not self._destroyed then
 						openMain()
-					else
-						runLoading()
 					end
+				end)
+				return
+			end
+			if fromSaved == true then
+				box.Text = ""
+				setMsg("Your saved key stopped working. Enter a new one.", "bad")
+				pcall(function()
+					box:CaptureFocus()
 				end)
 				return
 			end
@@ -2239,11 +1841,18 @@ function Library:_buildLoader(options, keyCfg, startAtKey)
 		end)
 	end
 
+	local triedSaved = false
 	local function goKey(instant)
 		subtitle.Text = (keyCfg and keyCfg.note) or "Enter your key to continue"
 		showStage("Key", instant)
 		if keyCfg and keyCfg.misconfigured then
 			setMsg("This key system is not set up correctly.", "bad")
+		end
+		if savedKey and not triedSaved and not (keyCfg and keyCfg.misconfigured) then
+			triedSaved = true
+			box.Text = savedKey
+			submit(true)
+			return
 		end
 		task.delay(0.35, function()
 			if not self._destroyed and current == "Key" then
@@ -2255,11 +1864,13 @@ function Library:_buildLoader(options, keyCfg, startAtKey)
 	end
 
 	if keyCfg then
-		self:_connect(verifyBtn.Activated, submit)
+		self:_connect(verifyBtn.Activated, function()
+			submit(false)
+		end)
 		self:_connect(box.FocusLost, function(enterPressed)
-			tween(boxStroke, 0.15, { Transparency = 0.55 })
+			tween(boxStroke, 0.15, { Transparency = 0.6 })
 			if enterPressed then
-				submit()
+				submit(false)
 			end
 		end)
 		self:_connect(box.Focused, function()
@@ -2269,14 +1880,10 @@ function Library:_buildLoader(options, keyCfg, startAtKey)
 			self:_connect(linkBtn.Activated, function()
 				local link = keyCfg.link
 				local copied = false
-				pcall(function()
-					local copier = (type(setclipboard) == "function" and setclipboard)
-						or (type(toclipboard) == "function" and toclipboard)
-					if copier then
-						copier(link)
-						copied = true
-					end
-				end)
+				local okCopy = uncRun("key link", "setclipboard", true, link)
+				if okCopy then
+					copied = true
+				end
 				if copied then
 					setMsg("Link copied to your clipboard.", "good")
 				else
@@ -2296,7 +1903,7 @@ function Library:_buildLoader(options, keyCfg, startAtKey)
 		if keyCfg and not isUnlocked(self) then
 			goKey(false)
 		else
-			runLoading()
+			task.spawn(openMain)
 		end
 	end
 	self._loaderEnter = function()
@@ -2357,9 +1964,13 @@ function Library.new(options)
 	local theme = self.Theme
 
 	self._conns = {}
+	self._themeHooks = {}
+	self._logos = {}
+	self._title = tostring(options.Title or "NovaUI")
+	self._columns = options.Columns == 1 and 1 or 2 -- sections sit in two columns unless Columns = 1
 	self.Tabs = {}
 	self._tabsByName = {}
-	self._size = options.Size or Vector2.new(580, 380)
+	self._size = options.Size or Vector2.new(700, 430)
 	self._destroyed = false
 	self._opened = false
 	self.Visible = false
@@ -2420,84 +2031,127 @@ function Library.new(options)
 		ClipsDescendants = true,
 		Visible = false,
 		Parent = self.Gui,
-	}, { corner(14), stroke(theme.Stroke, 0.92, 1) })
+	}, { corner(12) })
 	self._main = main
+	self._edge = self:_addEdge(main)
 	self._uiScale = create("UIScale", { Scale = 1, Parent = main })
+
+	-- sidebar: the logo / name sit in the top bar above it; search and tabs below
+	local sidebar = create("Frame", {
+		Name = "Sidebar",
+		Size = UDim2.new(0, SIDEBAR_W, 1, 0),
+		BackgroundColor3 = theme.Panel,
+		BorderSizePixel = 0,
+		Parent = main,
+	})
+	create("Frame", {
+		Name = "SideDivider",
+		Position = UDim2.fromOffset(SIDEBAR_W, 0),
+		Size = UDim2.new(0, 1, 1, 0),
+		BackgroundColor3 = theme.Stroke,
+		BackgroundTransparency = 0.93,
+		BorderSizePixel = 0,
+		Parent = main,
+	})
+	create("Frame", {
+		Name = "Divider",
+		Position = UDim2.fromOffset(SIDEBAR_W + 1, TOPBAR_H),
+		Size = UDim2.new(1, -(SIDEBAR_W + 1), 0, 1),
+		BackgroundColor3 = theme.Stroke,
+		BackgroundTransparency = 0.93,
+		BorderSizePixel = 0,
+		Parent = main,
+	})
 
 	local topBar = create("Frame", {
 		Name = "TopBar",
 		Size = UDim2.new(1, 0, 0, TOPBAR_H),
 		BackgroundColor3 = theme.Panel,
+		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
+		ZIndex = 2,
 		Parent = main,
 	})
 	self._topBar = topBar
-	create("Frame", {
-		Name = "Dot",
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 16, 0.5, 0),
-		Size = UDim2.fromOffset(10, 10),
-		BackgroundColor3 = theme.Accent,
-		BorderSizePixel = 0,
-		Parent = topBar,
-	}, { pillCorner() })
+	self:_addLogo(topBar, 32, UDim2.fromOffset(14, 10), 8, 17)
+	local hasSub = options.Subtitle ~= nil
 	textLabel({
 		Name = "Title",
-		Position = UDim2.fromOffset(36, 0),
-		Size = UDim2.new(1, -176, 1, 0),
+		Position = UDim2.fromOffset(54, hasSub and 8 or 0),
+		Size = UDim2.fromOffset(SIDEBAR_W - 62, hasSub and 18 or TOPBAR_H),
 		Text = options.Title or "NovaUI",
+		Font = FONT_BOLD,
+		TextSize = 14,
+		TextColor3 = theme.Text,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Parent = topBar,
+	})
+	if hasSub then
+		create("Frame", {
+			Name = "StatusDot",
+			Position = UDim2.fromOffset(54, 31),
+			Size = UDim2.fromOffset(6, 6),
+			BackgroundColor3 = COLOR_GOOD,
+			BorderSizePixel = 0,
+			Parent = topBar,
+		}, { pillCorner() })
+		textLabel({
+			Name = "Subtitle",
+			Position = UDim2.fromOffset(66, 26),
+			Size = UDim2.fromOffset(SIDEBAR_W - 74, 16),
+			Text = options.Subtitle,
+			Font = FONT_REGULAR,
+			TextSize = 11,
+			TextColor3 = theme.Muted,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Parent = topBar,
+		})
+	end
+	self._pageTitle = textLabel({
+		Name = "PageTitle",
+		Position = UDim2.fromOffset(SIDEBAR_W + 18, 0),
+		Size = UDim2.new(1, -(SIDEBAR_W + 18 + 116), 1, 0),
+		Text = "",
 		Font = FONT_BOLD,
 		TextSize = 15,
 		TextColor3 = theme.Text,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Parent = topBar,
 	})
-	if options.Subtitle then
-		textLabel({
-			Name = "Subtitle",
-			AnchorPoint = Vector2.new(1, 0.5),
-			Position = UDim2.new(1, -118, 0.5, 0),
-			Size = UDim2.fromOffset(110, 20),
-			Text = options.Subtitle,
-			Font = FONT_REGULAR,
-			TextSize = 12,
-			TextColor3 = theme.Muted,
-			TextXAlignment = Enum.TextXAlignment.Right,
-			Parent = topBar,
-		})
-	end
 
+	-- round outlined buttons, like the reference
 	local function windowButton(name, text, xOffset, hoverColor)
+		local ring = stroke(theme.Stroke, 0.85, 1)
 		local button = create("TextButton", {
 			Name = name,
 			AnchorPoint = Vector2.new(1, 0.5),
 			Position = UDim2.new(1, xOffset, 0.5, 0),
 			Size = UDim2.fromOffset(28, 28),
-			BackgroundColor3 = theme.Element,
 			BackgroundTransparency = 1,
 			AutoButtonColor = false,
 			BorderSizePixel = 0,
 			Font = FONT_BOLD,
-			TextSize = 16,
+			TextSize = 15,
 			TextColor3 = theme.Muted,
 			Text = text,
 			Parent = topBar,
-		}, { corner(7) })
+		}, { pillCorner(), ring })
 		self:_connect(button.MouseEnter, function()
-			tween(button, 0.12, { BackgroundTransparency = 0, TextColor3 = hoverColor })
+			tween(button, 0.12, { TextColor3 = hoverColor })
+			tween(ring, 0.12, { Color = hoverColor, Transparency = 0.2 })
 		end)
 		self:_connect(button.MouseLeave, function()
-			tween(button, 0.12, { BackgroundTransparency = 1, TextColor3 = theme.Muted })
+			tween(button, 0.12, { TextColor3 = theme.Muted })
+			tween(ring, 0.12, { Color = theme.Stroke, Transparency = 0.85 })
 		end)
 		return button
 	end
-	self._gear = windowButton("Settings", "⚙", -78, theme.Accent)
-	self._gear.TextSize = 17
+	self._gear = windowButton("Settings", "⚙", -82, theme.Accent)
+	self._minButton = windowButton("Minimize", "–", -48, theme.Text)
+	local closeButton = windowButton("Close", "×", -14, COLOR_BAD)
 	self:_connect(self._gear.Activated, function()
 		self:ToggleSettings()
 	end)
-	self._minButton = windowButton("Minimize", "–", -44, theme.Text)
-	local closeButton = windowButton("Close", "×", -10, Color3.fromRGB(255, 95, 110))
 	self:_connect(self._minButton.Activated, function()
 		self:SetMinimized(not self.Minimized)
 	end)
@@ -2505,34 +2159,39 @@ function Library.new(options)
 		self:Close()
 	end)
 
-	create("Frame", {
-		Name = "Divider",
-		Position = UDim2.fromOffset(0, TOPBAR_H),
-		Size = UDim2.new(1, 0, 0, 1),
-		BackgroundColor3 = theme.Stroke,
-		BackgroundTransparency = 0.93,
+	-- search box: hides tabs whose name does not match
+	local searchRing = stroke(theme.Accent, 1, 1)
+	self._search = create("TextBox", {
+		Name = "Search",
+		Position = UDim2.fromOffset(10, TOPBAR_H + 8),
+		Size = UDim2.fromOffset(SIDEBAR_W - 20, 30),
+		BackgroundColor3 = theme.Background,
 		BorderSizePixel = 0,
-		Parent = main,
-	})
+		ClearTextOnFocus = false,
+		Font = FONT_REGULAR,
+		PlaceholderText = "Search tabs...",
+		PlaceholderColor3 = theme.Muted,
+		Text = "",
+		TextColor3 = theme.Text,
+		TextSize = 13,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = sidebar,
+	}, { corner(8), padding(10, 0, 10, 0), searchRing })
+	self:_connect(self._search.Focused, function()
+		tween(searchRing, 0.15, { Transparency = 0.3 })
+	end)
+	self:_connect(self._search.FocusLost, function()
+		tween(searchRing, 0.15, { Transparency = 1 })
+	end)
+	self:_connect(self._search:GetPropertyChangedSignal("Text"), function()
+		self:_filterTabs(self._search.Text)
+	end)
 
-	local body = create("Frame", {
-		Name = "Body",
-		Position = UDim2.fromOffset(0, TOPBAR_H + 1),
-		Size = UDim2.new(1, 0, 1, -(TOPBAR_H + 1)),
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		Parent = main,
-	})
-	local sidebar = create("Frame", {
-		Name = "Sidebar",
-		Size = UDim2.new(0, SIDEBAR_W, 1, 0),
-		BackgroundColor3 = theme.Panel,
-		BorderSizePixel = 0,
-		Parent = body,
-	})
+	local listTop = TOPBAR_H + 46
 	self._tabList = create("ScrollingFrame", {
 		Name = "TabList",
-		Size = UDim2.fromScale(1, 1),
+		Position = UDim2.fromOffset(0, listTop),
+		Size = UDim2.new(1, 0, 1, -listTop),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ScrollBarThickness = 0,
@@ -2542,26 +2201,37 @@ function Library.new(options)
 	})
 	-- the highlight sits in the scrolling canvas next to (not inside) the layout holder,
 	-- so the list layout leaves it alone and it can glide between tabs
+	local indicatorGrad = create("UIGradient", { Rotation = 0 })
 	self._tabIndicator = create("Frame", {
 		Name = "Indicator",
 		Position = UDim2.fromOffset(8, TAB_TOP),
 		Size = UDim2.new(1, -16, 0, TAB_H),
-		BackgroundColor3 = theme.Element,
+		BackgroundColor3 = GRAD_BASE,
 		BorderSizePixel = 0,
 		Visible = false,
 		ZIndex = 1,
 		Parent = self._tabList,
 	}, {
-		corner(8),
-		create("Frame", {
-			Name = "Bar",
-			AnchorPoint = Vector2.new(0, 0.5),
-			Position = UDim2.new(0, 4, 0.5, 0),
-			Size = UDim2.fromOffset(3, 18),
-			BackgroundColor3 = theme.Accent,
-			BorderSizePixel = 0,
-		}, { pillCorner() }),
+		corner(9),
+		indicatorGrad,
+		textLabel({
+			Name = "Chevron",
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, -10, 0.5, 0),
+			Size = UDim2.fromOffset(14, 20),
+			Text = "›",
+			Font = FONT_BOLD,
+			TextSize = 18,
+			TextColor3 = ON_ACCENT,
+			TextXAlignment = Enum.TextXAlignment.Center,
+		}),
 	})
+	local function paintIndicator()
+		local fill = readableFill(theme.Accent)
+		indicatorGrad.Color = ColorSequence.new(fill, mix(fill, BLACK, 0.4))
+	end
+	paintIndicator()
+	self:_themed(paintIndicator)
 	self._tabHolder = create("Frame", {
 		Name = "Tabs",
 		Size = UDim2.new(1, 0, 0, 0),
@@ -2573,20 +2243,12 @@ function Library.new(options)
 	}, { listLayout(TAB_GAP), padding(8, TAB_TOP, 8, 10) })
 	self._content = create("Frame", {
 		Name = "Content",
-		Position = UDim2.fromOffset(SIDEBAR_W, 0),
-		Size = UDim2.new(1, -SIDEBAR_W, 1, 0),
+		Position = UDim2.fromOffset(SIDEBAR_W + 1, TOPBAR_H + 1),
+		Size = UDim2.new(1, -(SIDEBAR_W + 1), 1, -(TOPBAR_H + 1)),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
-		Parent = body,
+		Parent = main,
 	})
-
-	if options.Background ~= nil then
-		self:SetBackground(options.Background)
-	end
-	if options.AutoBackground ~= false then
-		self:_autoLoadBackground() -- the user's saved "auto-load" background preset, if they turned it on
-	end
-
 	-- tooltip ------------------------------------------------------------
 	local tip = create("CanvasGroup", {
 		Name = "Tooltip",
@@ -2665,7 +2327,7 @@ function Library.new(options)
 	end)
 
 	if keyCfg then
-		-- locked: the key screen always shows; Loader = false only skips the Enter + loading steps
+		-- locked: the key screen always shows; Loader = false only skips the Enter step
 		self._loader = self:_buildLoader(options, keyCfg, options.Loader == false)
 	elseif options.Loader == false then
 		self._opened = true
@@ -2673,6 +2335,29 @@ function Library.new(options)
 		runGated(self, options.OnEnter, self)
 	else
 		self._loader = self:_buildLoader(options, nil, false)
+	end
+
+	-- the logo picture (asset id, avatar or a png from workspace/NovaUI); the letter stays if it can't load
+	local logoSrc = options.Image
+	if logoSrc == nil then
+		logoSrc = options.Logo
+	end
+	if logoSrc ~= nil then
+		resolveImageAny(logoSrc, function(asset, why)
+			if self._destroyed then
+				return
+			end
+			if not asset then
+				warn("[NovaUI] Image: " .. tostring(why))
+				return
+			end
+			self._logoAsset = asset
+			for _, logo in ipairs(self._logos) do
+				logo.image.Image = asset
+				tween(logo.image, 0.3, { ImageTransparency = 0 })
+				tween(logo.letter, 0.3, { TextTransparency = 1 })
+			end
+		end)
 	end
 	self:_updateScale()
 
@@ -2820,7 +2505,47 @@ local PAGE_IN, PAGE_OUT = 0.28, 0.14
 
 local function styleTab(tab, selected)
 	local theme = tab.Window.Theme
-	tween(tab._button, 0.2, { TextColor3 = selected and theme.Text or theme.Muted })
+	tween(tab._button, 0.2, { TextColor3 = selected and ON_ACCENT or theme.Muted })
+end
+
+-- position of a tab among the tabs the search currently shows (nil = hidden)
+local function slotOf(win, tab)
+	local n = 0
+	for _, t in ipairs(win.Tabs) do
+		if t._shown ~= false then
+			n = n + 1
+		end
+		if t == tab then
+			return t._shown ~= false and n or nil
+		end
+	end
+	return nil
+end
+
+function Library:_placeIndicator(instant)
+	local indicator = self._tabIndicator
+	local slot = self._selected and slotOf(self, self._selected)
+	if not slot then
+		indicator.Visible = false
+		return
+	end
+	local goal = UDim2.fromOffset(8, TAB_TOP + (slot - 1) * (TAB_H + TAB_GAP))
+	if instant or not indicator.Visible then
+		indicator.Position = goal
+		indicator.Visible = true
+	else
+		tween(indicator, 0.35, { Position = goal }, STYLE_QUART)
+	end
+end
+
+-- Search tabs: a tab stays when its name contains the text (any case).
+function Library:_filterTabs(text)
+	text = string.lower(trimText(text or ""))
+	for _, tab in ipairs(self.Tabs) do
+		tab._shown = text == "" or string.find(string.lower(tab.Name), text, 1, true) ~= nil
+		tab._button.Visible = tab._shown
+	end
+	self:_placeIndicator(true)
 end
 
 function Library:Tab(name, icon)
@@ -2833,17 +2558,17 @@ function Library:Tab(name, icon)
 		Name = "Tab_" .. name,
 		LayoutOrder = tab._index,
 		Size = UDim2.new(1, 0, 0, TAB_H),
-		BackgroundColor3 = theme.Element,
 		BackgroundTransparency = 1,
 		AutoButtonColor = false,
 		BorderSizePixel = 0,
 		Font = FONT_MEDIUM,
-		TextSize = 14,
+		TextSize = 13,
 		TextColor3 = theme.Muted,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		Text = (icon and (icon .. "  ") or "") .. name,
+		TextTruncate = Enum.TextTruncate.AtEnd,
 		Parent = self._tabHolder,
-	}, { corner(8), padding(16, 0, 8, 0) })
+	}, { corner(9), padding(14, 0, 28, 0) })
 
 	-- every page sits in a CanvasGroup so the whole page can fade as one
 	tab._holder = create("CanvasGroup", {
@@ -2865,7 +2590,25 @@ function Library:Tab(name, icon)
 		CanvasSize = UDim2.new(),
 		AutomaticCanvasSize = Enum.AutomaticSize.Y,
 		Parent = tab._holder,
-	}, { listLayout(8), padding(12, 12, 14, 12) })
+	}, { padding(12, 12, 14, 12) })
+	tab._bodyCol = {}
+	if self._columns == 2 then
+		-- two columns; every new section goes to the shorter one
+		tab._cols, tab._colH = {}, { 0, 0 }
+		for i = 1, 2 do
+			tab._cols[i] = create("Frame", {
+				Name = "Column" .. i,
+				Position = UDim2.new((i - 1) * 0.5, i == 2 and 5 or 0, 0, 0),
+				Size = UDim2.new(0.5, -5, 0, 0),
+				AutomaticSize = Enum.AutomaticSize.Y,
+				BackgroundTransparency = 1,
+				BorderSizePixel = 0,
+				Parent = tab.Page,
+			}, { listLayout(10) })
+		end
+	else
+		listLayout(10).Parent = tab.Page
+	end
 
 	self:_connect(tab._button.MouseEnter, function()
 		if self._selected ~= tab then
@@ -2883,6 +2626,10 @@ function Library:Tab(name, icon)
 
 	table.insert(self.Tabs, tab)
 	self._tabsByName[name] = self._tabsByName[name] or tab -- first tab with a name wins
+	-- a new tab that the current search text hides stays hidden
+	if self._search and trimText(self._search.Text) ~= "" then
+		self:_filterTabs(self._search.Text)
+	end
 	if #self.Tabs == 1 then
 		self:SelectTab(tab)
 	end
@@ -2909,21 +2656,19 @@ function Library:SelectTab(target)
 	end
 	self:_hideTip()
 	self._selected = tab
+	self._pageTitle.Text = tab.Name
 	for _, other in ipairs(self.Tabs) do
 		styleTab(other, other == tab)
 	end
 
-	local indicator = self._tabIndicator
-	local goal = UDim2.fromOffset(8, TAB_TOP + (tab._index - 1) * (TAB_H + TAB_GAP))
 	if previous == nil then
 		-- very first tab: show it in place, nothing to animate from
-		indicator.Position = goal
-		indicator.Visible = true
+		self:_placeIndicator(true)
 		tab._holder.Visible = true
 		tab._holder.GroupTransparency = 0
 		return
 	end
-	tween(indicator, 0.35, { Position = goal }, STYLE_QUART)
+	self:_placeIndicator(false)
 
 	local dir = tab._index > previous._index and 1 or -1
 	previous._hideToken = (previous._hideToken or 0) + 1
@@ -2943,14 +2688,140 @@ function Library:SelectTab(target)
 	tween(tab.Page, PAGE_IN, { Position = UDim2.fromOffset(0, 0) }, STYLE_QUART)
 end
 
+
 ----------------------------------------------------------------------
--- Elements
+-- Sections (cards) and rows
 ----------------------------------------------------------------------
 
+-- Two-column tabs put the next card in the shorter column (by the row heights added so far);
+-- a one-column tab and the settings page just stack on their page.
+function Tab:_cardParent()
+	if not self._cols then
+		return self.Page, nil
+	end
+	local idx = (self._colH[1] <= self._colH[2]) and 1 or 2
+	return self._cols[idx], idx
+end
+
+-- A card: coloured header bar with a fold button (when `title` is given) + a body that holds the rows.
+-- Returns the body frame and a small handle with :Set(newTitle).
+function Tab:_newCard(title)
+	local win = self.Window
+	local theme = win.Theme
+	local parent, idx = self:_cardParent()
+	self._cards = (self._cards or 0) + 1
+	local card = create("Frame", {
+		Name = "Card",
+		LayoutOrder = self._cards,
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Parent = parent,
+	}, { listLayout(5) })
+	local body = create("Frame", {
+		Name = "Body",
+		LayoutOrder = 2,
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundColor3 = theme.Element,
+		BorderSizePixel = 0,
+		Parent = card,
+	}, { corner(8), stroke(theme.Stroke, 0.9, 1), listLayout(8), padding(10, 10, 10, 10) })
+	self._bodyCol[body] = idx
+	if idx then
+		self._colH[idx] = self._colH[idx] + (title ~= nil and 35 or 0) + 20
+	end
+
+	local handle = { Instance = card, Set = function() end }
+	if title ~= nil then
+		local header = create("Frame", {
+			Name = "Header",
+			LayoutOrder = 1,
+			Size = UDim2.new(1, 0, 0, 30),
+			BackgroundColor3 = GRAD_BASE,
+			BorderSizePixel = 0,
+			Parent = card,
+		}, { corner(8) })
+		local grad = create("UIGradient", { Rotation = 0, Parent = header })
+		local function paint()
+			local fill = readableFill(theme.Accent)
+			grad.Color = ColorSequence.new(fill, mix(fill, BLACK, 0.45))
+		end
+		paint()
+		win:_themed(paint)
+		create("Frame", {
+			Name = "Bar",
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, 8, 0.5, 0),
+			Size = UDim2.fromOffset(3, 14),
+			BackgroundColor3 = ON_ACCENT,
+			BorderSizePixel = 0,
+			Parent = header,
+		}, { pillCorner() })
+		local label = textLabel({
+			Name = "Title",
+			Position = UDim2.fromOffset(20, 0),
+			Size = UDim2.new(1, -58, 1, 0),
+			Text = tostring(title),
+			Font = FONT_BOLD,
+			TextSize = 13,
+			TextColor3 = ON_ACCENT,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Parent = header,
+		})
+		local ring = stroke(ON_ACCENT, 0.7, 1)
+		local fold = create("TextButton", {
+			Name = "Fold",
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, -6, 0.5, 0),
+			Size = UDim2.fromOffset(22, 22),
+			BackgroundTransparency = 1,
+			AutoButtonColor = false,
+			BorderSizePixel = 0,
+			Font = FONT_BOLD,
+			TextSize = 14,
+			TextColor3 = ON_ACCENT,
+			Text = "–",
+			Parent = header,
+		}, { corner(6), ring })
+		win:_connect(fold.MouseEnter, function()
+			tween(ring, 0.1, { Transparency = 0.2 })
+		end)
+		win:_connect(fold.MouseLeave, function()
+			tween(ring, 0.1, { Transparency = 0.7 })
+		end)
+		win:_connect(fold.Activated, function()
+			body.Visible = not body.Visible
+			fold.Text = body.Visible and "–" or "+"
+		end)
+		handle.Set = function(_, newTitle)
+			label.Text = tostring(newTitle)
+		end
+	end
+	return body, handle
+end
+
+-- Tab:Section("Name") starts a new card; the elements that follow go inside it.
+function Tab:Section(text)
+	local body, handle = self:_newCard(text)
+	self._body = body
+	self._order = 0
+	return handle
+end
+
+-- Rows live in the current card. A tab that never called Section gets one card without a header.
 function Tab:_row(height, name)
+	local body = self._body
+	if not body then
+		body = self:_newCard(nil)
+		self._body = body
+	end
 	self._order = self._order + 1
-	if self.Window._bg then
-		self.Window:_bgQueueGlass() -- new rows join the glass / colour matching
+	local root = self._root or self
+	local idx = root._bodyCol and root._bodyCol[body]
+	if idx then
+		root._colH[idx] = root._colH[idx] + height + 8
 	end
 	return create("Frame", {
 		Name = name,
@@ -2958,47 +2829,20 @@ function Tab:_row(height, name)
 		Size = UDim2.new(1, 0, 0, height),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
-		Parent = self.Page,
+		Parent = body,
 	})
-end
-
-function Tab:Section(text)
-	local theme = self.Window.Theme
-	local row = self:_row(24, "Section")
-	local label = textLabel({
-		Size = UDim2.fromScale(1, 1),
-		Text = string.upper(tostring(text)),
-		Font = FONT_BOLD,
-		TextSize = 11,
-		TextColor3 = theme.Accent,
-		Parent = row,
-	})
-	return {
-		Instance = row,
-		Set = function(_, newText)
-			label.Text = string.upper(tostring(newText))
-		end,
-	}
 end
 
 function Tab:Label(text)
 	local theme = self.Window.Theme
-	local row = create("Frame", {
-		Name = "Label",
-		LayoutOrder = self._order + 1,
-		Size = UDim2.new(1, 0, 0, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		Parent = self.Page,
-	})
-	self._order = self._order + 1
+	local row = self:_row(16, "Label")
+	row.AutomaticSize = Enum.AutomaticSize.Y
 	local label = textLabel({
 		Size = UDim2.new(1, 0, 0, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		Text = tostring(text),
 		Font = FONT_REGULAR,
-		TextSize = 13,
+		TextSize = 12,
 		TextWrapped = true,
 		TextColor3 = theme.Muted,
 		Parent = row,
@@ -3011,7 +2855,7 @@ function Tab:Label(text)
 	}
 end
 
-local CHIP_W, CHIP_H = 56, 26
+local CHIP_W, CHIP_H = 46, 22
 local SHORT_KEYS = {
 	One = "1", Two = "2", Three = "3", Four = "4", Five = "5", Six = "6", Seven = "7", Eight = "8", Nine = "9", Zero = "0",
 	LeftShift = "LShift", RightShift = "RShift", LeftControl = "LCtrl", RightControl = "RCtrl", LeftAlt = "LAlt",
@@ -3094,7 +2938,7 @@ function Tab:_hotkey(parent, opts, fire, label, chipProps)
 			AutoButtonColor = false,
 			BorderSizePixel = 0,
 			Font = FONT_BOLD,
-			TextSize = 12,
+			TextSize = 11,
 			TextColor3 = mutedText,
 			Text = chipText(hk.key),
 			TextTruncate = Enum.TextTruncate.AtEnd,
@@ -3147,50 +2991,77 @@ function Tab:_hotkey(parent, opts, fire, label, chipProps)
 	win:_addHotkey(hk)
 	return hk
 end
-
--- opts: string style, or { Style, Icon, Tooltip, Hotkey, OnHotkeyChanged }
--- Styles: "Default", "Pill", "Sweep", "Push", "Glow"
+-- opts: { Tooltip, Hotkey, OnHotkeyChanged }  (a Style option is still accepted and ignored)
 function Tab:Button(text, callback, opts)
-	if type(opts) == "string" then
-		opts = { Style = opts }
-	end
-	opts = opts or {}
-	local style = opts.Style or "Default"
-	local builder = STYLES[style]
-	if not builder then
-		warn("[NovaUI] unknown button style '" .. tostring(style) .. "', using Default")
-		style = "Default"
-		builder = STYLES.Default
+	if type(opts) ~= "table" then
+		opts = {}
 	end
 	local win = self.Window
-	local row = self:_row(ROW_HEIGHT[style], "Button_" .. style)
-	-- the button style is built inside a host frame so the hotkey box fits on the right
-	local host = row
-	local chipProps = nil
-	if opts.Hotkey ~= false and win._showChips then
-		host = create("Frame", {
-			Name = "ButtonHost",
-			Size = UDim2.new(1, -(CHIP_W + 8), 1, 0),
-			BackgroundTransparency = 1,
-			BorderSizePixel = 0,
-			Parent = row,
-		})
-		chipProps = { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0) }
-	end
-	local clickable, setText = builder(win, host, tostring(text), opts)
+	local theme = win.Theme
+	local row = self:_row(32, "Button")
+	local chipOn = opts.Hotkey ~= false and win._showChips
+	local btn = create("TextButton", {
+		Name = "Hit",
+		Size = UDim2.new(1, chipOn and -(CHIP_W + 6) or 0, 1, 0),
+		BackgroundColor3 = theme.Background,
+		AutoButtonColor = false,
+		BorderSizePixel = 0,
+		Text = "",
+		Parent = row,
+	}, { corner(7), stroke(theme.Stroke, 0.9, 1) })
+	create("Frame", {
+		Name = "Bar",
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 8, 0.5, 0),
+		Size = UDim2.fromOffset(3, 14),
+		BackgroundColor3 = theme.Accent,
+		BorderSizePixel = 0,
+		Parent = btn,
+	}, { pillCorner() })
+	local label = textLabel({
+		Name = "Label",
+		Position = UDim2.fromOffset(20, 0),
+		Size = UDim2.new(1, -44, 1, 0),
+		Text = tostring(text),
+		TextSize = 13,
+		TextColor3 = theme.Text,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Parent = btn,
+	})
+	local chevron = textLabel({
+		Name = "Chevron",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -10, 0.5, 0),
+		Size = UDim2.fromOffset(14, 20),
+		Text = "›",
+		Font = FONT_BOLD,
+		TextSize = 18,
+		TextColor3 = theme.Muted,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Parent = btn,
+	})
+	win:_connect(btn.MouseEnter, function()
+		tween(btn, 0.12, { BackgroundColor3 = theme.ElementHover })
+		tween(chevron, 0.12, { TextColor3 = theme.Accent })
+	end)
+	win:_connect(btn.MouseLeave, function()
+		tween(btn, 0.12, { BackgroundColor3 = theme.Background })
+		tween(chevron, 0.12, { TextColor3 = theme.Muted })
+	end)
+
 	local hk = self:_hotkey(row, opts, function()
 		runGated(win, callback)
-	end, tostring(text), chipProps)
-
-	win:_connectClick(clickable.Activated, function()
+	end, tostring(text), chipOn and { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0) } or nil)
+	win:_connectClick(btn.Activated, function()
 		runGated(win, callback)
 	end)
-	win:_attachTip(clickable, opts.Tooltip)
+	win:_attachTip(btn, opts.Tooltip)
 
 	return {
 		Instance = row,
 		SetText = function(_, newText)
-			setText(tostring(newText))
+			label.Text = tostring(newText)
 		end,
 		SetHotkey = function(_, key)
 			return hk ~= nil and hk:SetKey(key) or false
@@ -3201,49 +3072,56 @@ function Tab:Button(text, callback, opts)
 	}
 end
 
+local function checkColor(theme)
+	return luminance(theme.Accent) > 0.6 and BLACK or ON_ACCENT
+end
+
 function Tab:Toggle(text, default, callback, opts)
 	opts = opts or {}
 	local win = self.Window
 	local theme = win.Theme
 	local state = default == true
-	local row = self:_row(40, "Toggle")
+	local row = self:_row(28, "Toggle")
 	local chipOn = opts.Hotkey ~= false and win._showChips
 	local btn = create("TextButton", {
 		Name = "Hit",
 		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = theme.Element,
+		BackgroundTransparency = 1,
 		AutoButtonColor = false,
 		BorderSizePixel = 0,
 		Text = "",
 		Parent = row,
-	}, { corner(8), stroke(theme.Stroke, 0.93, 1) })
+	})
 	local nameLabel = textLabel({
 		Name = "Label",
-		Position = UDim2.fromOffset(14, 0),
-		Size = UDim2.new(1, -(80 + (chipOn and (CHIP_W + 10) or 0)), 1, 0),
+		Size = UDim2.new(1, -(30 + (chipOn and (CHIP_W + 8) or 0)), 1, 0),
 		Text = tostring(text),
+		TextSize = 13,
 		TextColor3 = theme.Text,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Parent = btn,
 	})
-	local track = create("Frame", {
-		Name = "Switch",
+	local boxStroke = stroke(state and theme.Accent or theme.Stroke, state and 0 or 0.8, 1)
+	local box = create("Frame", {
+		Name = "Box",
 		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -12, 0.5, 0),
-		Size = UDim2.fromOffset(42, 22),
-		BackgroundColor3 = state and theme.Accent or theme.Off,
+		Position = UDim2.new(1, 0, 0.5, 0),
+		Size = UDim2.fromOffset(22, 22),
+		BackgroundColor3 = state and theme.Accent or theme.Background,
 		BorderSizePixel = 0,
 		Parent = btn,
-	}, { pillCorner() })
-	local knob = create("Frame", {
-		Name = "Knob",
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = state and UDim2.new(1, -20, 0.5, 0) or UDim2.new(0, 2, 0.5, 0),
-		Size = UDim2.fromOffset(18, 18),
-		BackgroundColor3 = theme.White,
-		BorderSizePixel = 0,
-		Parent = track,
-	}, { pillCorner() })
+	}, { corner(6), boxStroke })
+	local check = textLabel({
+		Name = "Check",
+		Size = UDim2.fromScale(1, 1),
+		Text = "✓",
+		Font = FONT_BOLD,
+		TextSize = 14,
+		TextColor3 = checkColor(theme),
+		TextTransparency = state and 0 or 1,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Parent = box,
+	})
 
 	local obj = { Instance = row }
 
@@ -3252,11 +3130,11 @@ function Tab:Toggle(text, default, callback, opts)
 	end
 
 	local function render()
-		tween(track, 0.2, { BackgroundColor3 = state and theme.Accent or theme.Off })
-		tween(knob, 0.2, {
-			Position = state and UDim2.new(1, -20, 0.5, 0) or UDim2.new(0, 2, 0.5, 0),
-		}, STYLE_BACK)
+		tween(box, 0.15, { BackgroundColor3 = state and theme.Accent or theme.Background })
+		tween(boxStroke, 0.15, { Color = state and theme.Accent or theme.Stroke, Transparency = state and 0 or 0.8 })
+		tween(check, 0.15, { TextTransparency = state and 0 or 1, TextColor3 = checkColor(theme) })
 	end
+	win:_themed(render)
 
 	-- Set(value, silent): silent = true skips the callback
 	function obj.Set(_, value, silent)
@@ -3277,7 +3155,7 @@ function Tab:Toggle(text, default, callback, opts)
 
 	local hk = self:_hotkey(row, opts, function()
 		obj:Set(not state)
-	end, tostring(text), chipOn and { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -(12 + 42 + 10), 0.5, 0) } or nil)
+	end, tostring(text), chipOn and { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -(22 + 8), 0.5, 0) } or nil)
 	function obj.SetHotkey(_, key)
 		return hk ~= nil and hk:SetKey(key) or false
 	end
@@ -3289,10 +3167,14 @@ function Tab:Toggle(text, default, callback, opts)
 		obj:Set(not state)
 	end)
 	win:_connect(btn.MouseEnter, function()
-		tween(btn, 0.15, { BackgroundColor3 = theme.ElementHover })
+		if not state then
+			tween(boxStroke, 0.12, { Transparency = 0.35, Color = theme.Accent })
+		end
 	end)
 	win:_connect(btn.MouseLeave, function()
-		tween(btn, 0.15, { BackgroundColor3 = theme.Element })
+		if not state then
+			tween(boxStroke, 0.12, { Transparency = 0.8, Color = theme.Stroke })
+		end
 	end)
 	win:_attachTip(btn, opts.Tooltip)
 
@@ -3331,51 +3213,46 @@ function Tab:Slider(text, min, max, default, callback, opts)
 	end
 
 	local value = snap(tonumber(default) or min)
-	local row = self:_row(56, "Slider")
-	local card = create("Frame", {
-		Name = "Card",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = theme.Element,
-		BorderSizePixel = 0,
-		Parent = row,
-	}, { corner(8), stroke(theme.Stroke, 0.93, 1) })
+	local row = self:_row(40, "Slider")
 	local nameLabel = textLabel({
 		Name = "Label",
-		Position = UDim2.fromOffset(14, 6),
-		Size = UDim2.new(1, -100, 0, 20),
+		Size = UDim2.new(1, -70, 0, 18),
 		Text = tostring(text),
+		TextSize = 13,
 		TextColor3 = theme.Text,
-		Parent = card,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Parent = row,
 	})
 	local valueLabel = textLabel({
 		Name = "Value",
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -14, 0, 6),
-		Size = UDim2.fromOffset(80, 20),
+		Position = UDim2.new(1, 0, 0, 0),
+		Size = UDim2.fromOffset(70, 18),
 		Text = "",
+		TextSize = 13,
 		TextColor3 = theme.Accent,
 		TextXAlignment = Enum.TextXAlignment.Right,
-		Parent = card,
+		Parent = row,
 	})
 	local track = create("TextButton", {
 		Name = "Track",
-		Position = UDim2.new(0, 14, 1, -26),
-		Size = UDim2.new(1, -28, 0, 20),
+		Position = UDim2.fromOffset(0, 22),
+		Size = UDim2.new(1, 0, 0, 16),
 		BackgroundTransparency = 1,
 		AutoButtonColor = false,
 		BorderSizePixel = 0,
 		Text = "",
-		Parent = card,
+		Parent = row,
 	})
 	local bar = create("Frame", {
 		Name = "Bar",
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.fromScale(0, 0.5),
 		Size = UDim2.new(1, 0, 0, 6),
-		BackgroundColor3 = theme.Off,
+		BackgroundColor3 = theme.Background,
 		BorderSizePixel = 0,
 		Parent = track,
-	}, { pillCorner() })
+	}, { pillCorner(), stroke(theme.Stroke, 0.88, 1) })
 	local fill = create("Frame", {
 		Name = "Fill",
 		Size = UDim2.fromScale(0, 1),
@@ -3387,7 +3264,7 @@ function Tab:Slider(text, min, max, default, callback, opts)
 		Name = "Knob",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0, 0.5),
-		Size = UDim2.fromOffset(14, 14),
+		Size = UDim2.fromOffset(12, 12),
 		BackgroundColor3 = theme.White,
 		BorderSizePixel = 0,
 		Parent = bar,
@@ -3442,7 +3319,7 @@ function Tab:Slider(text, min, max, default, callback, opts)
 	win:_connect(track.InputBegan, function(input)
 		if isPress(input) then
 			dragging = true
-			tween(knob, 0.1, { Size = UDim2.fromOffset(18, 18) })
+			tween(knob, 0.1, { Size = UDim2.fromOffset(16, 16) })
 			fromX(input.Position.X)
 		end
 	end)
@@ -3454,10 +3331,10 @@ function Tab:Slider(text, min, max, default, callback, opts)
 	win:_connect(UserInputService.InputEnded, function(input)
 		if dragging and isPress(input) then
 			dragging = false
-			tween(knob, 0.1, { Size = UDim2.fromOffset(14, 14) })
+			tween(knob, 0.1, { Size = UDim2.fromOffset(12, 12) })
 		end
 	end)
-	win:_attachTip(card, opts.Tooltip)
+	win:_attachTip(row, opts.Tooltip)
 
 	render()
 	return obj
@@ -3467,29 +3344,21 @@ function Tab:Input(text, placeholder, callback, opts)
 	opts = opts or {}
 	local win = self.Window
 	local theme = win.Theme
-	local row = self:_row(40, "Input")
-	local card = create("Frame", {
-		Name = "Card",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = theme.Element,
-		BorderSizePixel = 0,
-		Parent = row,
-	}, { corner(8), stroke(theme.Stroke, 0.93, 1) })
+	local row = self:_row(54, "Input")
 	textLabel({
 		Name = "Label",
-		Position = UDim2.fromOffset(14, 0),
-		Size = UDim2.new(0.4, -14, 1, 0),
+		Size = UDim2.new(1, 0, 0, 18),
 		Text = tostring(text),
+		TextSize = 13,
 		TextColor3 = theme.Text,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		Parent = card,
+		Parent = row,
 	})
-	local boxStroke = stroke(theme.Accent, 1, 1)
+	local boxStroke = stroke(theme.Stroke, 0.9, 1)
 	local box = create("TextBox", {
 		Name = "Box",
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -8, 0.5, 0),
-		Size = UDim2.new(0.6, -16, 0, 26),
+		Position = UDim2.fromOffset(0, 22),
+		Size = UDim2.new(1, 0, 0, 30),
 		BackgroundColor3 = theme.Background,
 		BorderSizePixel = 0,
 		ClearTextOnFocus = false,
@@ -3500,19 +3369,19 @@ function Tab:Input(text, placeholder, callback, opts)
 		TextColor3 = theme.Text,
 		TextSize = 13,
 		TextXAlignment = Enum.TextXAlignment.Left,
-		Parent = card,
-	}, { corner(6), padding(8, 0, 8, 0), boxStroke })
+		Parent = row,
+	}, { corner(7), padding(10, 0, 10, 0), boxStroke })
 
 	win:_connect(box.Focused, function()
-		tween(boxStroke, 0.15, { Transparency = 0.2 })
+		tween(boxStroke, 0.15, { Transparency = 0.2, Color = theme.Accent })
 	end)
 	win:_connect(box.FocusLost, function(enterPressed)
-		tween(boxStroke, 0.15, { Transparency = 1 })
+		tween(boxStroke, 0.15, { Transparency = 0.9, Color = theme.Stroke })
 		if enterPressed or opts.FireOnBlur then
 			runGated(win, callback, box.Text)
 		end
 	end)
-	win:_attachTip(card, opts.Tooltip)
+	win:_attachTip(row, opts.Tooltip)
 
 	return {
 		Instance = row,
@@ -3524,7 +3393,6 @@ function Tab:Input(text, placeholder, callback, opts)
 		end,
 	}
 end
-
 ----------------------------------------------------------------------
 -- More elements: Keybind, Dropdown, ColorPicker
 ----------------------------------------------------------------------
@@ -3546,37 +3414,30 @@ function Tab:Keybind(text, default, callback, opts)
 	local theme = win.Theme
 	local key = default
 	local listening = false
-	local row = self:_row(40, "Keybind")
-	local card = create("Frame", {
-		Name = "Card",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = theme.Element,
-		BorderSizePixel = 0,
-		Parent = row,
-	}, { corner(8), stroke(theme.Stroke, 0.93, 1) })
+	local row = self:_row(28, "Keybind")
 	textLabel({
 		Name = "Label",
-		Position = UDim2.fromOffset(14, 0),
-		Size = UDim2.new(1, -120, 1, 0),
+		Size = UDim2.new(1, -96, 1, 0),
 		Text = tostring(text),
+		TextSize = 13,
 		TextColor3 = theme.Text,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		Parent = card,
+		Parent = row,
 	})
 	local keyButton = create("TextButton", {
 		Name = "Key",
 		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -8, 0.5, 0),
-		Size = UDim2.fromOffset(96, 26),
+		Position = UDim2.new(1, 0, 0.5, 0),
+		Size = UDim2.fromOffset(84, 24),
 		BackgroundColor3 = theme.Background,
 		AutoButtonColor = false,
 		BorderSizePixel = 0,
 		Font = FONT_MEDIUM,
-		TextSize = 13,
+		TextSize = 12,
 		TextColor3 = theme.Accent,
 		Text = keyName(key),
-		Parent = card,
-	}, { corner(6) })
+		Parent = row,
+	}, { corner(6), stroke(theme.Stroke, 0.9, 1) })
 
 	local obj = { Instance = row }
 	-- registered in the shared hotkey list: one dispatcher, no firing while typing / locked / binding
@@ -3627,7 +3488,7 @@ function Tab:Keybind(text, default, callback, opts)
 			return not win:_keyTaken(code, hk)
 		end)
 	end)
-	win:_attachTip(card, opts.Tooltip)
+	win:_attachTip(row, opts.Tooltip)
 	return obj
 end
 
@@ -3636,72 +3497,86 @@ function Tab:Dropdown(text, list, callback, opts)
 	opts = opts or {}
 	local win = self.Window
 	local theme = win.Theme
-	local ROW, ITEM, MAX_VISIBLE = 40, 30, 5
+	local BOX_Y, BOX_H, ITEM, MAX_VISIBLE = 20, 30, 28, 5
+	local CLOSED = BOX_Y + BOX_H + 16
 	local items = {}
 	local buttons = {}
 	local open = false
 	local selected = nil -- last option chosen by the user or by Set
-	local row = self:_row(ROW, "Dropdown")
-	local card = create("Frame", {
-		Name = "Card",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = theme.Element,
-		BorderSizePixel = 0,
-		ClipsDescendants = true,
+	local row = self:_row(CLOSED, "Dropdown")
+	row.ClipsDescendants = true
+	textLabel({
+		Name = "Label",
+		Size = UDim2.new(1, 0, 0, 18),
+		Text = tostring(text),
+		TextSize = 13,
+		TextColor3 = theme.Text,
+		TextTruncate = Enum.TextTruncate.AtEnd,
 		Parent = row,
-	}, { corner(8), stroke(theme.Stroke, 0.93, 1) })
+	})
 	local head = create("TextButton", {
 		Name = "Hit",
-		Size = UDim2.new(1, 0, 0, ROW),
-		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(0, BOX_Y),
+		Size = UDim2.new(1, 0, 0, BOX_H),
+		BackgroundColor3 = theme.Background,
 		AutoButtonColor = false,
 		BorderSizePixel = 0,
 		Text = "",
-		Parent = card,
-	})
-	textLabel({
-		Name = "Label",
-		Position = UDim2.fromOffset(14, 0),
-		Size = UDim2.new(0.5, -14, 1, 0),
-		Text = tostring(text),
-		TextColor3 = theme.Text,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		Parent = head,
-	})
+		Parent = row,
+	}, { corner(7), stroke(theme.Stroke, 0.9, 1) })
 	local valueLabel = textLabel({
 		Name = "Value",
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -34, 0, 0),
-		Size = UDim2.new(0.5, -40, 1, 0),
+		Position = UDim2.fromOffset(10, 0),
+		Size = UDim2.new(1, -34, 1, 0),
 		Text = "",
-		TextColor3 = theme.Accent,
-		TextXAlignment = Enum.TextXAlignment.Right,
+		TextSize = 13,
+		TextColor3 = theme.Text,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Parent = head,
 	})
 	local arrow = textLabel({
 		Name = "Arrow",
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -12, 0, 0),
-		Size = UDim2.fromOffset(16, ROW),
-		Text = "+",
-		Font = FONT_BOLD,
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -10, 0.5, 0),
+		Size = UDim2.fromOffset(12, 12),
+		Text = "▼",
+		TextSize = 9,
 		TextColor3 = theme.Muted,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		Parent = head,
 	})
+	local caption = textLabel({
+		Name = "Caption",
+		Position = UDim2.fromOffset(0, BOX_Y + BOX_H + 4),
+		Size = UDim2.new(1, 0, 0, 12),
+		Text = "",
+		Font = FONT_REGULAR,
+		TextSize = 11,
+		TextColor3 = theme.Muted,
+		Parent = row,
+	})
 	local listFrame = create("ScrollingFrame", {
 		Name = "List",
-		Position = UDim2.fromOffset(6, ROW + 2),
-		Size = UDim2.new(1, -12, 0, 0),
+		Position = UDim2.fromOffset(0, BOX_Y + BOX_H + 4),
+		Size = UDim2.new(1, 0, 0, 0),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ScrollBarThickness = 2,
 		ScrollBarImageColor3 = theme.Accent,
 		CanvasSize = UDim2.new(),
 		AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		Parent = card,
+		Parent = row,
 	}, { listLayout(2) })
+
+	local function showValue()
+		if selected then
+			valueLabel.Text = selected
+			valueLabel.TextColor3 = theme.Text
+		else
+			valueLabel.Text = "Select..."
+			valueLabel.TextColor3 = theme.Muted
+		end
+	end
 
 	local function listHeight()
 		return math.min(#items, MAX_VISIBLE) * (ITEM + 2)
@@ -3709,10 +3584,11 @@ function Tab:Dropdown(text, list, callback, opts)
 
 	local function layout()
 		local h = listHeight()
-		listFrame.Size = UDim2.new(1, -12, 0, h)
-		local target = open and (ROW + 8 + h) or ROW
+		listFrame.Size = UDim2.new(1, 0, 0, h)
+		caption.Visible = not open
+		arrow.Text = open and "▲" or "▼"
+		local target = open and (BOX_Y + BOX_H + 4 + h + 2) or CLOSED
 		tween(row, 0.2, { Size = UDim2.new(1, 0, 0, target) })
-		arrow.Text = open and "–" or "+"
 	end
 
 	local function setOpen(value)
@@ -3752,19 +3628,20 @@ function Tab:Dropdown(text, list, callback, opts)
 			end)
 			win:_connect(b.Activated, function()
 				selected = items[index]
-				valueLabel.Text = items[index]
+				showValue()
 				setOpen(false)
 				runGated(win, callback, items[index])
 			end)
 			buttons[index] = b
 		end
+		caption.Text = "Options: " .. #items
 		if open then
 			if #items == 0 then
 				open = false
 			end
 			layout()
 		else
-			listFrame.Size = UDim2.new(1, -12, 0, listHeight())
+			listFrame.Size = UDim2.new(1, 0, 0, listHeight())
 		end
 	end
 
@@ -3773,6 +3650,7 @@ function Tab:Dropdown(text, list, callback, opts)
 	end)
 	win:_attachTip(head, opts.Tooltip)
 	rebuild(type(list) == "table" and list or {})
+	showValue()
 
 	-- choose(option, silent): picks an option that is in the list; the callback runs only when it changes
 	local function choose(option, silent)
@@ -3789,7 +3667,7 @@ function Tab:Dropdown(text, list, callback, opts)
 		end
 		local changed = selected ~= option
 		selected = option
-		valueLabel.Text = option
+		showValue()
 		if changed and not silent then
 			runGated(win, callback, option)
 		end
@@ -3820,21 +3698,14 @@ function Tab:ColorPicker(text, default, callback, opts)
 	opts = opts or {}
 	local win = self.Window
 	local theme = win.Theme
-	local ROW, PANEL = 40, 3 * 56 + 2 * 6
+	local ROW, PANEL = 28, 3 * 40 + 2 * 8
 	local color = default or Color3.fromRGB(255, 255, 255)
 	local r = math.floor(color.R * 255 + 0.5)
 	local g = math.floor(color.G * 255 + 0.5)
 	local b = math.floor(color.B * 255 + 0.5)
 	local open = false
 	local row = self:_row(ROW, "ColorPicker")
-	local card = create("Frame", {
-		Name = "Card",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = theme.Element,
-		BorderSizePixel = 0,
-		ClipsDescendants = true,
-		Parent = row,
-	}, { corner(8), stroke(theme.Stroke, 0.93, 1) })
+	row.ClipsDescendants = true
 	local head = create("TextButton", {
 		Name = "Hit",
 		Size = UDim2.new(1, 0, 0, ROW),
@@ -3842,13 +3713,13 @@ function Tab:ColorPicker(text, default, callback, opts)
 		AutoButtonColor = false,
 		BorderSizePixel = 0,
 		Text = "",
-		Parent = card,
+		Parent = row,
 	})
 	textLabel({
 		Name = "Label",
-		Position = UDim2.fromOffset(14, 0),
-		Size = UDim2.new(1, -70, 1, 0),
+		Size = UDim2.new(1, -48, 1, 0),
 		Text = tostring(text),
+		TextSize = 13,
 		TextColor3 = theme.Text,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Parent = head,
@@ -3856,21 +3727,21 @@ function Tab:ColorPicker(text, default, callback, opts)
 	local swatch = create("Frame", {
 		Name = "Swatch",
 		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -12, 0.5, 0),
-		Size = UDim2.fromOffset(34, 20),
+		Position = UDim2.new(1, 0, 0.5, 0),
+		Size = UDim2.fromOffset(36, 20),
 		BackgroundColor3 = color,
 		BorderSizePixel = 0,
 		Parent = head,
 	}, { corner(6), stroke(theme.Stroke, 0.7, 1) })
 	local panel = create("Frame", {
 		Name = "Panel",
-		Position = UDim2.fromOffset(8, ROW + 4),
-		Size = UDim2.new(1, -16, 0, PANEL),
+		Position = UDim2.fromOffset(0, ROW + 6),
+		Size = UDim2.new(1, 0, 0, PANEL),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
-		Parent = card,
-	}, { listLayout(6) })
-	local host = setmetatable({ Window = win, Name = "ColorPanel", Page = panel, _order = 0 }, Tab)
+		Parent = row,
+	}, { listLayout(8) })
+	local host = setmetatable({ Window = win, Name = "ColorPanel", Page = panel, _body = panel, _order = 0 }, Tab)
 
 	local function push()
 		color = Color3.fromRGB(r, g, b)
@@ -3892,7 +3763,7 @@ function Tab:ColorPicker(text, default, callback, opts)
 
 	win:_connect(head.Activated, function()
 		open = not open
-		tween(row, 0.25, { Size = UDim2.new(1, 0, 0, open and (ROW + PANEL + 12) or ROW) }, STYLE_QUART)
+		tween(row, 0.25, { Size = UDim2.new(1, 0, 0, open and (ROW + 6 + PANEL + 4) or ROW) }, STYLE_QUART)
 	end)
 	win:_attachTip(head, opts.Tooltip)
 
@@ -3943,8 +3814,8 @@ function Library:_buildSettings()
 	local theme = self.Theme
 	local panel = create("CanvasGroup", {
 		Name = "SettingsPanel",
-		Position = UDim2.fromOffset(0, TOPBAR_H + 1),
-		Size = UDim2.new(1, 0, 1, -(TOPBAR_H + 1)),
+		Position = UDim2.fromOffset(SIDEBAR_W + 1, TOPBAR_H + 1),
+		Size = UDim2.new(1, -(SIDEBAR_W + 1), 1, -(TOPBAR_H + 1)),
 		BackgroundColor3 = theme.Background,
 		BorderSizePixel = 0,
 		GroupTransparency = 1,
@@ -3962,8 +3833,8 @@ function Library:_buildSettings()
 		CanvasSize = UDim2.new(),
 		AutomaticCanvasSize = Enum.AutomaticSize.Y,
 		Parent = panel,
-	}, { listLayout(8), padding(16, 12, 18, 14) })
-	local host = setmetatable({ Window = self, Name = "Settings", Page = page, _order = 0 }, Tab)
+	}, { listLayout(10), padding(12, 12, 14, 12) })
+	local host = setmetatable({ Window = self, Name = "Settings", Page = page, _order = 0, _bodyCol = {} }, Tab)
 	local S = { panel = panel, page = page, host = host, pickers = {} }
 	self._settings = S
 
@@ -4009,9 +3880,6 @@ function Library:_buildSettings()
 		end
 	end, { Hotkey = false })
 
-	if win._buildBackgroundSettings then
-		win:_buildBackgroundSettings(host, S)
-	end
 
 	host:Section("Executor check")
 	S.uncStatus = host:Label("Checks the file and asset functions of your executor (UNC). Details go to the console.")
@@ -4034,9 +3902,6 @@ function Library:_syncSettings()
 	end
 	S.keepToggle:Set(self._keepOnScreen, true)
 	S.syncing = false
-	if self._bgSync then
-		self:_bgSync()
-	end
 end
 
 function Library:SetSettingsOpen(open)
@@ -4066,6 +3931,9 @@ function Library:SetSettingsOpen(open)
 	if self._gear then
 		tween(self._gear, 0.2, { TextColor3 = open and self.Theme.Accent or self.Theme.Muted })
 	end
+	if self._pageTitle then
+		self._pageTitle.Text = open and "Settings" or (self._selected and self._selected.Name or "")
+	end
 end
 
 function Library:ToggleSettings()
@@ -4073,1279 +3941,20 @@ function Library:ToggleSettings()
 end
 
 ----------------------------------------------------------------------
--- Backgrounds: a looping video / image / embedded pixel picture behind the window.
---   * a dim layer (never lighter than BG_MIN_DIM) keeps text readable on any footage
---   * buttons and rows become slightly see-through ("glass", at most BG_MAX_GLASS)
---   * Match colours [beta]: rows, bars and text take on the colour of the picture behind them.
---     Roblox cannot read pixels from a video or a web image, so this needs a colour map
---     (made once with tools/novaui_tool.py) or a Pixels picture, which carries its own colours.
+-- Recolour hook: colours that are derived from the theme (gradients, the logo fill) repaint here
 ----------------------------------------------------------------------
-
-local BG_MIN_DIM, BG_MAX_DIM, BG_DEFAULT_DIM = 0.35, 0.95, 0.62
-local BG_MAX_GLASS, BG_DEFAULT_GLASS = 0.40, 0.20
-local MATCH_STEP = 0.2 -- seconds between colour updates
-local MATCH_STRENGTHS = { 0.55, 0.45, 0.35, 0.25, 0.15, 0 }
-local MAX_VIDEO_BYTES = 40 * 1024 * 1024
-local MAX_PIXELS = 64 -- Pixels pictures: at most 64 x 64
-
-local function videoKind(data)
-	if string.sub(data, 1, 4) == "\26\69\223\163" then
-		return "webm"
-	end
-	if string.sub(data, 5, 8) == "ftyp" then
-		return "mp4"
-	end
-	return nil
-end
-
-local function urlEncode(s)
-	return (string.gsub(tostring(s), "[^%w%-%._~:/%?#@!$&'()*+,%%]", function(c)
-		return string.format("%%%02X", string.byte(c))
-	end))
-end
-
-local function urlDecode(s)
-	return (string.gsub(tostring(s), "%%(%x%x)", function(h)
-		return string.char(tonumber(h, 16))
-	end))
-end
-
--- done(asset) | done(nil, reason). Videos: rbxassetid, or an https link the executor downloads and plays from disk.
-local function resolveVideo(src, done)
-	if type(src) == "number" then
-		if src > 0 and src == math.floor(src) then
-			return done("rbxassetid://" .. string.format("%d", src))
-		end
-		return done(nil, "invalid asset id")
-	end
-	if type(src) ~= "string" or src == "" then
-		return done(nil, "Video must be an asset id, an https link, or a file name from workspace/NovaUI/backgrounds")
-	end
-	if string.match(src, "^%d+$") then
-		return done("rbxassetid://" .. src)
-	end
-	if string.match(src, "^rbxassetid://%d+$") then
-		return done(src)
-	end
-	local localPath, localKind = localBgFile(src)
-	if localPath then
-		if localKind ~= "video" then
-			return done(nil, "that file is an image, not a video")
-		end
-		return resolveLocalFile(localPath, done)
-	end
-	if not string.match(src, "^https?://[%w%-%._~:/%?#@!$&'()*+,;=%%]+$") or #src > 2000 then
-		return done(nil, "unsupported video source (use an asset id, an http/https link, or a file name from workspace/NovaUI/backgrounds)")
-	end
-	if not uncFn("writefile") or not uncFn("getcustomasset") then
-		return done(nil, "this executor can't play videos from links (needs writefile + getcustomasset); put the file in workspace/NovaUI/backgrounds or use an rbxassetid")
-	end
-	local base = "NovaUI/vid_" .. string.sub(sha256(src), 1, 24)
-	task.spawn(function()
-		local path = nil
-		for _, ext in ipairs({ "webm", "mp4" }) do
-			local ok, exists = uncRun("videos", "isfile", true, base .. "." .. ext)
-			if ok and exists then
-				path = base .. "." .. ext
-			end
-		end
-		if not path then
-			local data, why = downloadImage(src)
-			if not data then
-				return done(nil, "download failed (" .. tostring(why) .. ")")
-			end
-			if #data > MAX_VIDEO_BYTES then
-				return done(nil, "video too large (max 40 MB)")
-			end
-			local kind = videoKind(data)
-			if not kind then
-				return done(nil, "not a .webm or .mp4 video")
-			end
-			local okFolder, hasFolder = uncRun("videos", "isfolder", true, "NovaUI")
-			if not (okFolder and hasFolder) then
-				uncRun("videos", "makefolder", true, "NovaUI")
-			end
-			path = base .. "." .. kind
-			local okWrite, _, whyWrite = uncRun("videos", "writefile", false, path, data)
-			if not okWrite then
-				return done(nil, "could not save the video: " .. tostring(whyWrite))
-			end
-		end
-		local ok, asset, why = uncRun("videos", "getcustomasset", false, path)
-		if ok and type(asset) == "string" and asset ~= "" then
-			done(asset)
-		elseif ok then
-			uncRecord("videos", "getcustomasset", "silent", nil, "it returned " .. type(asset) .. " for " .. path)
-			done(nil, "could not load the video: executor function 'getcustomasset' returned nothing for the saved file")
-		else
-			done(nil, "could not load the video: " .. tostring(why))
-		end
-	end)
-end
-
--- A colour map is { Cols, Rows, Interval, Frames = { "rrggbb" x Cols*Rows, ... } } (row-major).
-local function validMap(map)
-	if type(map) ~= "table" then
-		return false
-	end
-	local cols, rows, frames = map.Cols, map.Rows, map.Frames
-	if type(cols) ~= "number" or type(rows) ~= "number" or cols ~= math.floor(cols) or rows ~= math.floor(rows) then
-		return false
-	end
-	if cols < 1 or rows < 1 or cols > MAX_PIXELS or rows > MAX_PIXELS or type(frames) ~= "table" or #frames < 1 or #frames > 4000 then
-		return false
-	end
-	if map.Interval ~= nil and (type(map.Interval) ~= "number" or map.Interval <= 0) then
-		return false
-	end
-	for _, f in ipairs(frames) do
-		if type(f) ~= "string" or #f ~= cols * rows * 6 or string.find(f, "%X") then
-			return false
-		end
-	end
-	return true
-end
-
--- Text colour maps ("sidecar" files). A plain-text file next to a folder video holds its colour map, so
--- Match colours works for folder files without any loadstring. Made by tools/novaui_tool.py:
---   NVMAP1 cols=12 rows=8 interval=0.5000
---   <one line of cols*rows*6 hex digits per frame, row by row>
--- Lines starting with # are comments. Returns the map, or nil + a reason in plain words.
-local MAX_MAP_TEXT = 2000000
-
-local function mapNumber(value)
-	if string.match(value, "^%d+%.?%d*$") then
-		return tonumber(value)
-	end
-	return nil
-end
-
-local function parseColorMap(text)
-	if type(text) ~= "string" or text == "" then
-		return nil, "the file is empty"
-	end
-	if #text > MAX_MAP_TEXT then
-		return nil, "the file is over 2 MB: make the map again with a lower --fps, fewer --cols/--rows or a shorter --max-seconds"
-	end
-	if string.sub(text, 1, 3) == "\239\187\191" then
-		text = string.sub(text, 4) -- the invisible UTF-8 marker some editors add
-	end
-	local cols, rows, interval
-	local frames = {}
-	local seenHeader = false
-	for line in string.gmatch(text, "[^\r\n]+") do
-		line = trimText(line)
-		if line ~= "" and string.sub(line, 1, 1) ~= "#" then
-			if not seenHeader then
-				seenHeader = true
-				local rest = line == "NVMAP1" and "" or string.match(line, "^NVMAP1%s+(.*)$")
-				if not rest then
-					return nil, "the first line must start with NVMAP1 (make the file with tools/novaui_tool.py)"
-				end
-				for key, value in string.gmatch(rest, "(%a+)=(%S+)") do
-					if key == "cols" then
-						cols = mapNumber(value)
-					elseif key == "rows" then
-						rows = mapNumber(value)
-					elseif key == "interval" then
-						interval = mapNumber(value)
-						if not interval or interval <= 0 then
-							return nil, "interval= must be a number above 0"
-						end
-					end
-				end
-				if not cols or not rows or cols ~= math.floor(cols) or rows ~= math.floor(rows) or cols < 1 or rows < 1 or cols > MAX_PIXELS or rows > MAX_PIXELS then
-					return nil, "the header needs cols= and rows= (whole numbers from 1 to " .. MAX_PIXELS .. ")"
-				end
-			else
-				local n = #frames + 1
-				if n > 4000 then
-					return nil, "more than 4000 frames: make the map again with a lower --fps or a shorter --max-seconds"
-				end
-				if #line ~= cols * rows * 6 then
-					return nil, "frame " .. n .. " has " .. #line .. " characters, expected " .. (cols * rows * 6) .. " (cols x rows x 6)"
-				end
-				if string.find(line, "%X") then
-					return nil, "frame " .. n .. " has characters that are not hex digits"
-				end
-				frames[n] = line
-			end
-		end
-	end
-	if not seenHeader then
-		return nil, "the file is empty"
-	end
-	if #frames < 1 then
-		return nil, "the file has a header but no frames"
-	end
-	local map = { Cols = cols, Rows = rows, Interval = interval, Frames = frames }
-	if not validMap(map) then
-		return nil, "the map is not valid"
-	end
-	return map
-end
-
--- Library.ParseColorMap(readfile("NovaUI/backgrounds/intro.map.txt")) -> map | nil, reason
-Library.ParseColorMap = parseColorMap
-
--- "NovaUI/backgrounds/intro.webm" -> "NovaUI/backgrounds/intro.map.txt"
-local function sidecarPathFor(fullPath)
-	local stem = string.match(fullPath, "^(.*)%.%w+$")
-	if not stem then
-		return nil
-	end
-	return stem .. ".map.txt", (string.match(stem, "([^/]+)$") or stem) .. ".map.txt"
-end
-
--- map, fileName  when a valid sidecar sits next to the file.
--- nil, nil       when there is none (normal: the map is optional, nothing is said).
--- nil, nil, why  when there is one that cannot be used (executor failed to read it, or it is malformed).
-local function loadSidecar(fullPath)
-	local mapPath, mapName = sidecarPathFor(fullPath)
-	if not mapPath then
-		return nil
-	end
-	local okFile, exists = uncRun("background folder", "isfile", true, mapPath)
-	if not okFile or exists ~= true then
-		return nil
-	end
-	local okRead, text, whyRead = uncRun("background folder", "readfile", false, mapPath)
-	if not okRead then
-		return nil, nil, "could not read " .. mapName .. ": " .. tostring(whyRead)
-	end
-	local map, reason = parseColorMap(text)
-	if not map then
-		return nil, nil, mapName .. " is not usable: " .. tostring(reason)
-	end
-	return map, mapName
-end
-
--- Pixels = { W, H, Data = "rrggbb..." } (row-major). Doubles as a one-frame colour map.
-function validPixels(px)
-	if type(px) ~= "table" or type(px.W) ~= "number" or type(px.H) ~= "number" or type(px.Data) ~= "string" then
-		return false
-	end
-	if px.W ~= math.floor(px.W) or px.H ~= math.floor(px.H) or px.W < 1 or px.H < 1 or px.W > MAX_PIXELS or px.H > MAX_PIXELS then
-		return false
-	end
-	return #px.Data == px.W * px.H * 6 and not string.find(px.Data, "%X")
-end
-
-local function mapCell(map, frame, u, v)
-	local col = clamp(math.floor(u * map.Cols), 0, map.Cols - 1)
-	local row = clamp(math.floor(v * map.Rows), 0, map.Rows - 1)
-	local at = (row * map.Cols + col) * 6 + 1
-	return fromHex(string.sub(map.Frames[frame], at, at + 5))
-end
-
--- Draws a Pixels picture as horizontal runs of equal colour (far fewer Frames than one per pixel).
-function renderPixels(parent, px)
-	local holder = create("Frame", {
-		Name = "BgPixels",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		Parent = parent,
-	})
-	for y = 0, px.H - 1 do
-		local x = 0
-		while x < px.W do
-			local at = (y * px.W + x) * 6 + 1
-			local hex = string.sub(px.Data, at, at + 5)
-			local run = 1
-			while x + run < px.W and string.sub(px.Data, at + run * 6, at + run * 6 + 5) == hex do
-				run = run + 1
-			end
-			create("Frame", {
-				Name = "Run",
-				Position = UDim2.new(x / px.W, 0, y / px.H, 0),
-				Size = UDim2.new(run / px.W, 1, 1 / px.H, 1),
-				BackgroundColor3 = fromHex(hex),
-				BorderSizePixel = 0,
-				Parent = holder,
-			})
-			x = x + run
-		end
-	end
-	return holder
-end
-
--- worst-case contrast the text can have on a glass card over the dimmed picture
--- (the picture is assumed to be the colour that is hardest for the text)
-local function worstCardContrast(theme, dim, glass)
-	local worstMedia = luminance(theme.Text) > 0.5 and WHITE or BLACK
-	worstMedia = luminance(theme.Text) > 0.5 and WHITE or BLACK
-	local scrimmed = mix(worstMedia, theme.Background, dim)
-	local card = mix(scrimmed, theme.Element, 1 - glass)
-	return contrastRatio(theme.Text, card)
-end
-
-local function clampLevels(theme, dim, glass)
-	dim = clamp(tonumber(dim) or BG_DEFAULT_DIM, BG_MIN_DIM, BG_MAX_DIM)
-	glass = clamp(tonumber(glass) or BG_DEFAULT_GLASS, 0, BG_MAX_GLASS)
-	-- if the choice could make card text hard to read on the worst footage, make the cards more solid
-	while glass > 0 and worstCardContrast(theme, dim, glass) < 4.5 do
-		glass = math.max(0, glass - 0.05)
-	end
-	return dim, glass
-end
-
-local GLASS_KINDS = { "Element", "ElementHover", "Background" }
-
-function Library:_bgQueueGlass()
-	local bg = self._bg
-	if not bg or self._bgGlassQueued or self._destroyed then
-		return
-	end
-	self._bgGlassQueued = true
-	task.defer(function()
-		self._bgGlassQueued = false
-		if not self._destroyed and self._bg then
-			self:_bgApplyGlass(0.2)
-			if self._bg.match then
-				self:_matchGather()
-			end
-		end
-	end)
-end
-
--- makes cards, bars and rows see-through (or solid again when no background)
-function Library:_bgApplyGlass(duration)
-	local bg = self._bg
-	local theme = self.Theme
-	local glass = bg and bg.glassUsed or 0
-	local seen = self._glassed
-	for _, d in ipairs(self._main:GetDescendants()) do
-		if d.Name ~= "Scrim" and (d.ClassName == "Frame" or d.ClassName == "TextButton" or d.ClassName == "CanvasGroup" or d.ClassName == "ScrollingFrame") then
-			local inBackdrop = self._backdrop ~= nil and d:IsDescendantOf(self._backdrop)
-			if not inBackdrop and d ~= self._main then
-				local isBar = d.Name == "TopBar" or d.Name == "Sidebar"
-				local c = d.BackgroundColor3
-				local eligible = isBar or c == theme.Element or c == theme.ElementHover or d.Name == "SettingsPanel"
-					or (d.Name == "Option" and c == theme.Background)
-				if d.BackgroundTransparency == 0 or seen[d] then
-					if eligible or seen[d] then
-						if eligible and not seen[d] and bg then
-							seen[d] = true
-						end
-						if seen[d] then
-							local t = glass
-							if isBar then
-								t = glass * 0.7 -- bars carry the title and tabs: keep them a bit more solid
-							end
-							if d.ClassName == "TextButton" and d.Name == "Tab" then
-								t = 1
-							end
-							tween(d, duration or 0, { BackgroundTransparency = t })
-							if not bg then
-								seen[d] = nil
-							end
-						end
-					end
-				end
-			end
-		end
-	end
-end
-
-local function ensureBackdrop(win)
-	if win._backdrop then
-		return win._backdrop
-	end
-	local theme = win.Theme
-	win._backdrop = create("CanvasGroup", {
-		Name = "Backdrop",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		ZIndex = 0,
-		Parent = win._main,
-	}, { corner(14) })
-	win._scrim = create("Frame", {
-		Name = "Scrim",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = theme.Background,
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		ZIndex = 2,
-		Parent = win._backdrop,
-	})
-	return win._backdrop
-end
-
-local function clearMedia(win)
-	if win._bgMedia then
-		win._bgMedia:Destroy()
-		win._bgMedia = nil
-		win._bgVideo = nil
-	end
-end
-
--- Colour matching ---------------------------------------------------------
-
-function Library:_matchGather()
-	local theme = self.Theme
-	local recs = self._matchRecs
-	for _, d in ipairs(self._main:GetDescendants()) do
-		if not recs[d] and not (self._backdrop and d:IsDescendantOf(self._backdrop)) then
-			local cls = d.ClassName
-			if cls == "Frame" or cls == "TextButton" or cls == "CanvasGroup" then
-				local isBar = d.Name == "TopBar" or d.Name == "Sidebar"
-				if d.BackgroundTransparency < 1 then
-					if isBar and d.BackgroundColor3 == theme.Panel then
-						recs[d] = { kind = "Panel", last = d.BackgroundColor3 }
-					elseif d.BackgroundColor3 == theme.Element and d.Name ~= "Track" then
-						recs[d] = { kind = "Element", last = d.BackgroundColor3 }
-					end
-				end
-			end
-			if (cls == "TextLabel" or cls == "TextButton" or cls == "TextBox") and d.TextColor3 == theme.Text then
-				recs[d] = { kind = "Text", last = d.TextColor3 }
-			end
-		end
-	end
-end
-
-function Library:_matchRestore()
-	local theme = self.Theme
-	for inst, rec in pairs(self._matchRecs) do
-		if inst.Parent ~= nil then
-			if rec.kind == "Text" then
-				tween(inst, 0.25, { TextColor3 = theme.Text })
-			else
-				tween(inst, 0.25, { BackgroundColor3 = rec.kind == "Panel" and theme.Panel or theme.Element })
-			end
-		end
-	end
-	self._matchRecs = setmetatable({}, { __mode = "k" })
-end
-
-local function backgroundBehind(inst, main)
-	local p = inst.Parent
-	while p and p ~= main do
-		if p.BackgroundTransparency ~= nil and p.BackgroundTransparency < 0.5 and p.Name ~= "Backdrop" then
-			return p
-		end
-		p = p.Parent
-	end
-	return nil
-end
-
-function Library:_matchStep()
-	local bg = self._bg
-	if not (bg and bg.match and bg.map and self._backdrop) or self._destroyed then
-		return
-	end
-	local map = bg.map
-	local frame = 1
-	if self._bgVideo and #map.Frames > 1 then
-		local tp = self._bgVideo.TimePosition
-		if type(tp) == "number" then
-			frame = math.floor(tp / (map.Interval or 0.5)) % #map.Frames + 1
-		end
-	end
-	local theme = self.Theme
-	local main = self._main
-	local mp, ms = main.AbsolutePosition, main.AbsoluteSize
-	if ms.X <= 0 or ms.Y <= 0 then
-		return
-	end
-	local tinted = {}
-	for inst, rec in pairs(self._matchRecs) do
-		if inst.Parent == nil then
-			self._matchRecs[inst] = nil
-		elseif rec.kind ~= "Text" then
-			local cur = inst.BackgroundColor3
-			if cur == rec.last or cur == theme.Element or cur == theme.ElementHover or cur == theme.Panel then
-				local pos, size = inst.AbsolutePosition, inst.AbsoluteSize
-				local u = clamp((pos.X + size.X / 2 - mp.X) / ms.X, 0, 1)
-				local v = clamp((pos.Y + size.Y / 2 - mp.Y) / ms.Y, 0, 1)
-				local sample = mapCell(map, frame, u, v)
-				local base = rec.kind == "Panel" and theme.Panel or theme.Element
-				local goal = base
-				if sample then
-					for _, strength in ipairs(MATCH_STRENGTHS) do
-						goal = mix(base, sample, strength)
-						-- the text colour must still read on the tinted card
-						if strength == 0 or contrastRatio(theme.Text, goal) >= 4.5 then
-							break
-						end
-					end
-					rec.sample = sample
-				end
-				rec.last = goal
-				tinted[inst] = goal
-				tween(inst, MATCH_STEP, { BackgroundColor3 = goal })
-			end
-		end
-	end
-	for inst, rec in pairs(self._matchRecs) do
-		if rec.kind == "Text" and inst.Parent ~= nil then
-			local cur = inst.TextColor3
-			if cur == rec.last or cur == theme.Text then
-				local host = backgroundBehind(inst, main)
-				local hostColor = host and (tinted[host] or host.BackgroundColor3) or theme.Background
-				local pos, size = inst.AbsolutePosition, inst.AbsoluteSize
-				local u = clamp((pos.X + size.X / 2 - mp.X) / ms.X, 0, 1)
-				local v = clamp((pos.Y + size.Y / 2 - mp.Y) / ms.Y, 0, 1)
-				local sample = mapCell(map, frame, u, v)
-				local goal = theme.Text
-				if sample then
-					goal = legible(mix(theme.Text, sample, 0.30), hostColor, 4.5)
-				end
-				rec.last = goal
-				tween(inst, MATCH_STEP, { TextColor3 = goal })
-			end
-		end
-	end
-end
-
-function Library:_matchEnable(on)
-	if on then
-		self._matchRecs = self._matchRecs or setmetatable({}, { __mode = "k" })
-		self:_matchGather()
-		if not self._matchConn then
-			local acc = 0
-			self._matchConn = self:_connect(RunService.Heartbeat, function(dt)
-				acc = acc + (tonumber(dt) or 0)
-				if acc >= MATCH_STEP then
-					acc = 0
-					if self.Visible and not self._closing then
-						self:_matchStep()
-					end
-				end
-			end)
-		end
-		self:_matchStep()
-	else
-		if self._matchRecs then
-			self:_matchRestore()
-		end
-	end
-end
-
--- Public API ----------------------------------------------------------------
-
--- SetBackground(nil)                          remove it
--- SetBackground({ Video = id | link, Dim = 0.62, Glass = 0.2, Match = false, ColorMap = {...} })
--- SetBackground({ Image = id | link, ... })   a still picture
--- SetBackground({ Pixels = { W, H, Data }, ... })   a small embedded picture, no downloads at all
--- A string ending in .webm/.mp4 is a Video, .png/.jpg/.jpeg an Image.
--- Returns true when accepted. Media may still load later (asynchronously); failures never throw.
-function Library:SetBackground(spec)
-	if self._destroyed then
-		return false
-	end
-	if spec == nil or spec == false then
-		self:ClearBackground()
-		return true
-	end
-	if type(spec) == "string" or type(spec) == "number" then
-		local lower = type(spec) == "string" and string.lower(string.match(spec, "^[^%?#]*") or "") or ""
-		if string.match(lower, "%.webm$") or string.match(lower, "%.mp4$") then
-			spec = { Video = spec }
-		elseif string.match(lower, "%.png$") or string.match(lower, "%.jpe?g$") then
-			spec = { Image = spec }
-		else
-			warn("[NovaUI] SetBackground: say what it is, e.g. { Video = ... } or { Image = ... }")
-			return false
-		end
-	end
-	if type(spec) ~= "table" then
-		warn("[NovaUI] SetBackground expects a table")
-		return false
-	end
-	local kind, source
-	if spec.Video ~= nil then
-		kind, source = "video", spec.Video
-	elseif spec.Image ~= nil then
-		kind, source = "image", spec.Image
-	elseif spec.Pixels ~= nil then
-		kind, source = "pixels", spec.Pixels
-		if not validPixels(source) then
-			warn("[NovaUI] SetBackground: Pixels must be { W, H, Data } with W*H*6 hex digits (max 64 x 64)")
-			return false
-		end
-	else
-		warn("[NovaUI] SetBackground: give Video, Image or Pixels")
-		return false
-	end
-	local sidecarMap, mapFile, mapProblem
-	if kind ~= "pixels" then
-		local fullPath = localBgFile(source)
-		if fullPath then
-			source = fullPath -- "intro.webm" is remembered (and saved in background presets) as NovaUI/backgrounds/intro.webm
-			if spec.ColorMap == nil then
-				-- intro.map.txt next to intro.webm is its colour map (a ColorMap given in the call wins)
-				sidecarMap, mapFile, mapProblem = loadSidecar(fullPath)
-				if mapProblem then
-					warn("[NovaUI] background: " .. mapProblem)
-				end
-			end
-		end
-	end
-	local map = nil
-	if spec.ColorMap ~= nil then
-		if validMap(spec.ColorMap) then
-			map = spec.ColorMap
-		else
-			warn("[NovaUI] SetBackground: ColorMap is not valid, colour matching stays off")
-		end
-	elseif sidecarMap then
-		map = sidecarMap
-	elseif kind == "pixels" then
-		map = { Cols = source.W, Rows = source.H, Interval = 1, Frames = { source.Data } }
-	end
-
-	local theme = self.Theme
-	local dim, glass = clampLevels(theme, spec.Dim, spec.Glass)
-	local first = self._bg == nil
-	self._bgToken = (self._bgToken or 0) + 1
-	local token = self._bgToken
-	local state = {
-		kind = kind,
-		source = kind ~= "pixels" and source or nil,
-		dim = dim,
-		glass = glass,
-		glassUsed = glass,
-		match = spec.Match == true and map ~= nil, -- "on" without a map would only look on
-		map = map,
-		mapFile = sidecarMap and mapFile or nil,
-		mapProblem = mapProblem,
-		status = "loading",
-	}
-	self._bg = state
-	self._glassed = self._glassed or setmetatable({}, { __mode = "k" })
-	self._matchRecs = self._matchRecs or setmetatable({}, { __mode = "k" })
-
-	local backdrop = ensureBackdrop(self)
-	clearMedia(self)
-	tween(self._scrim, first and 0.4 or 0.2, { BackgroundTransparency = 1 - dim })
-	self:_bgApplyGlass(first and 0.4 or 0.2)
-
-	local function show(asset)
-		if self._destroyed or self._bgToken ~= token then
-			return -- replaced or removed while loading
-		end
-		clearMedia(self)
-		if kind == "video" then
-			local v = create("VideoFrame", {
-				Name = "BgVideo",
-				Size = UDim2.fromScale(1, 1),
-				BackgroundTransparency = 1,
-				BorderSizePixel = 0,
-				Video = asset,
-				Looped = true,
-				Volume = 0,
-				ZIndex = 1,
-				Parent = backdrop,
-			})
-			self._bgMedia, self._bgVideo = v, v
-			v.Playing = true
-			pcall(function()
-				v:Play()
-			end)
-			-- Roblox plays only some codecs: say so when the video has not loaded after 10 seconds
-			task.delay(10, function()
-				if self._destroyed or self._bgToken ~= token or self._bgVideo ~= v then
-					return
-				end
-				local okLoaded, loaded = pcall(function()
-					return v.IsLoaded
-				end)
-				if okLoaded and loaded == false then
-					state.note = "Roblox has not loaded this video after 10 s. If the window stays plain, convert it to .webm (VP8 or VP9, up to 720p, no audio, under 40 MB)."
-					warn("[NovaUI] background: " .. state.note)
-					if self._bgStatus then
-						self._bgStatus("slow")
-					end
-				end
-			end)
-		elseif kind == "image" then
-			self._bgMedia = create("ImageLabel", {
-				Name = "BgImage",
-				Size = UDim2.fromScale(1, 1),
-				BackgroundTransparency = 1,
-				BorderSizePixel = 0,
-				Image = asset,
-				ScaleType = Enum.ScaleType.Crop,
-				ZIndex = 1,
-				Parent = backdrop,
-			})
-		else
-			self._bgMedia = renderPixels(backdrop, source)
-			self._bgMedia.ZIndex = 1
-		end
-		state.status = "ready"
-		state.asset = asset
-		if self._bgStatus then
-			self._bgStatus(state.status)
-		end
-		self:_bgQueueGlass()
-	end
-	local function fail(reason)
-		if self._destroyed or self._bgToken ~= token then
-			return
-		end
-		state.status = "failed: " .. tostring(reason)
-		warn("[NovaUI] background: " .. tostring(reason))
-		if self._bgStatus then
-			self._bgStatus(state.status)
-		end
-	end
-	local function handle(asset, reason)
-		if asset then
-			show(asset)
-		else
-			fail(reason)
-		end
-	end
-	if kind == "video" then
-		resolveVideo(source, handle)
-	elseif kind == "image" then
-		resolveImageAny(source, function(asset, why, px)
-			handle(asset, why or (px and "for an embedded picture use Pixels = ... instead of Image = ..." or nil))
-		end)
-	else
-		show(nil)
-	end
-
-	if state.match and state.map then
-		self:_matchEnable(true)
-	else
-		self:_matchEnable(false)
-	end
-	if self._bgSync then
-		self:_bgSync()
-	end
-	return true
-end
-
-function Library:ClearBackground()
-	if self._destroyed then
-		return
-	end
-	self._bgToken = (self._bgToken or 0) + 1
-	if self._matchRecs then
-		self:_matchRestore()
-	end
-	local had = self._bg
-	self._bg = nil
-	if had then
-		self:_bgApplyGlass(0.25)
-	end
-	if self._scrim then
-		tween(self._scrim, 0.25, { BackgroundTransparency = 1 })
-	end
-	clearMedia(self)
-	if self._bgSync then
-		self:_bgSync()
-	end
-end
-
-function Library:GetBackground()
-	local bg = self._bg
-	if not bg then
-		return nil
-	end
-	return { Type = bg.kind, Source = bg.source, Dim = bg.dim, Glass = bg.glass, Match = bg.match, HasColorMap = bg.map ~= nil, MapFile = bg.mapFile, Status = bg.status }
-end
-
--- Dim / Glass / Match can be changed live without reloading the media.
-function Library:SetBackgroundLevels(dim, glass)
-	local bg = self._bg
-	if not bg then
-		return
-	end
-	bg.dim, bg.glass = clampLevels(self.Theme, dim ~= nil and dim or bg.dim, glass ~= nil and glass or bg.glass)
-	bg.glassUsed = bg.glass
-	tween(self._scrim, 0.2, { BackgroundTransparency = 1 - bg.dim })
-	self:_bgApplyGlass(0.2)
-end
-
-function Library:SetBackgroundMatch(on)
-	local bg = self._bg
-	if not bg then
-		return false
-	end
-	on = on == true
-	if on and not bg.map then
-		return false -- nothing to read colours from
-	end
-	bg.match = on
-	self:_matchEnable(on)
-	return true
-end
-
--- A background preset keeps the type, source and levels. Only a file name, asset id or link fits: a Pixels
--- picture or a Game/User icon is a table, and colour maps are too big (a folder file finds its own .map.txt).
-function Library:_bgEncode()
-	local bg = self._bg
-	if not bg or (type(bg.source) ~= "string" and type(bg.source) ~= "number") then
-		return nil
-	end
-	return table.concat({ bg.kind, urlEncode(tostring(bg.source)), string.format("%.2f", bg.dim), string.format("%.2f", bg.glass), bg.match and "1" or "0" }, "|")
-end
-
--- kind, source (still url-encoded), dim, glass, match | nil
-local function parseBgCode(code)
-	local kind, src, dim, glass, match = string.match(tostring(code), "^(%a+)|([^|]*)|([%d%.]+)|([%d%.]+)|([01])$")
-	if not kind or (kind ~= "video" and kind ~= "image") or not tonumber(dim) or not tonumber(glass) then
-		return nil
-	end
-	return kind, src, tonumber(dim), tonumber(glass), match == "1"
-end
-
-function Library:_bgDecode(code)
-	local kind, src, dim, glass, match = parseBgCode(code)
-	if not kind then
-		return false
-	end
-	-- Match is asked for here; SetBackground keeps it only when the new background has a map (sidecar or kept)
-	local spec = { Dim = dim, Glass = glass, Match = match }
-	local source = urlDecode(src)
-	if string.match(source, "^%d+$") then
-		source = tonumber(source)
-	end
-	if kind == "video" then
-		spec.Video = source
-	else
-		spec.Image = source
-	end
-	self:_bgKeepMap(spec, source)
-	return self:SetBackground(spec)
-end
-
--- A colour map belongs to one video. When the same background is set again (a background preset, the Source box) the
--- map in use is kept; a different one never inherits it (a folder file finds its own intro.map.txt instead).
-function Library:_bgKeepMap(spec, source)
-	local bg = self._bg
-	if bg and bg.map and spec.ColorMap == nil then
-		local path = localBgFile(source)
-		if bg.source == (path or source) then
-			spec.ColorMap = bg.map
-		end
-	end
-end
 
 function Library:_onRecolor()
-	local bg = self._bg
-	if self._scrim then
-		self._scrim.BackgroundColor3 = self.Theme.Background
-	end
-	if bg then
-		bg.dim, bg.glass = clampLevels(self.Theme, bg.dim, bg.glass)
-		bg.glassUsed = bg.glass
-		self._scrim.BackgroundTransparency = 1 - bg.dim
-		self:_bgApplyGlass(0)
-		if bg.match and bg.map then
-			self:_matchGather()
-			self:_matchStep()
-		end
-	end
-end
-
--- Background presets ----------------------------------------------------------
--- The only presets NovaUI has: a name for a background (type, source, dim, glass, match). They live in
--- workspace/NovaUI/bg_presets.txt, one "name<TAB>code" per line; "@auto<TAB>name" marks the preset that
--- loads by itself whenever the UI is created. Shared by every window of the session.
-local BGP_FILE = "NovaUI/bg_presets.txt"
-local BGP_MAX = 40
-local BGP_MAX_NAME = 24
-local bgpStore = nil
-
-local function cleanBgPresetName(text)
-	text = string.gsub(tostring(text or ""), "[%c@]", "") -- tabs / newlines, and @ (kept for the auto marker)
-	text = string.gsub(text, "^%s+", "")
-	text = string.sub(text, 1, BGP_MAX_NAME)
-	return (string.gsub(text, "%s+$", ""))
-end
-
-local function bgPresets()
-	if bgpStore then
-		return bgpStore
-	end
-	bgpStore = { names = {}, codes = {}, auto = nil }
-	-- no file yet is normal (first run); only a function that exists but throws is blamed on the executor
-	local text = nil
-	local okExists, exists = uncRun("background presets", "isfile", true, BGP_FILE)
-	if okExists and exists == false then
-		return bgpStore
-	end
-	if okExists or not uncFn("isfile") then
-		local read = uncFn("readfile")
-		if read then
-			local okRead, body
-			if okExists then
-				okRead, body = uncRun("background presets", "readfile", true, BGP_FILE)
-			else
-				okRead, body = pcall(read, BGP_FILE) -- isfile is missing: a failed read just means no file yet
-			end
-			if okRead and type(body) == "string" then
-				text = body
-			end
-		end
-	end
-	if text then
-		local auto = nil
-		for line in string.gmatch(text, "[^\r\n]+") do
-			local name, code = string.match(line, "^([^\t]+)\t(.+)$")
-			if name == "@auto" then
-				auto = code
-			elseif name and #bgpStore.names < BGP_MAX and cleanBgPresetName(name) == name and parseBgCode(code) then
-				if not bgpStore.codes[name] then
-					table.insert(bgpStore.names, name)
-				end
-				bgpStore.codes[name] = code
-			end
-		end
-		if auto and bgpStore.codes[auto] then
-			bgpStore.auto = auto
-		end
-	end
-	return bgpStore
-end
-
--- returns true, or false + a plain-words reason that names the executor function at fault
-local function persistBgPresets()
-	local store = bgPresets()
-	local lines = {}
-	for _, name in ipairs(store.names) do
-		table.insert(lines, name .. "\t" .. store.codes[name])
-	end
-	if store.auto and store.codes[store.auto] then
-		table.insert(lines, "@auto\t" .. store.auto)
-	end
-	local okFolder, hasFolder = uncRun("background presets", "isfolder", true, "NovaUI")
-	if not (okFolder and hasFolder) then
-		uncRun("background presets", "makefolder", true, "NovaUI") -- a failure is recorded; writefile below says whether it mattered
-	end
-	local ok, _, why = uncRun("background presets", "writefile", false, BGP_FILE, table.concat(lines, "\n"))
-	return ok, why
-end
-
-local function keptNote(ok, why)
-	return ok and " (kept on disk)" or (" (this session only: " .. tostring(why or "your executor has no file access") .. ")")
-end
-
--- Window:GetBackgroundPresets() -> { names }          Window:GetAutoBackgroundPreset() -> name | nil
--- Window:SaveBackgroundPreset(name) / LoadBackgroundPreset(name) / DeleteBackgroundPreset(name)
--- Window:SetAutoBackgroundPreset(name | nil)           (nil = off)
--- The last four return ok, message (the message is what the settings page shows).
-function Library:GetBackgroundPresets()
-	local out = {}
-	for i, name in ipairs(bgPresets().names) do
-		out[i] = name
-	end
-	return out
-end
-
-function Library:GetAutoBackgroundPreset()
-	return bgPresets().auto
-end
-
-function Library:SaveBackgroundPreset(name)
-	name = cleanBgPresetName(name)
-	if name == "" then
-		return false, "Type a preset name first."
-	end
-	local code = self:_bgEncode()
-	if not code then
-		return false, self._bg and "Only a file, asset id or link can be kept in a preset (not a Pixels picture or an icon)." or "Set a background first, then save it."
-	end
-	local store = bgPresets()
-	if not store.codes[name] then
-		if #store.names >= BGP_MAX then
-			return false, "Preset limit reached (" .. BGP_MAX .. "). Delete one first."
-		end
-		table.insert(store.names, name)
-	end
-	store.codes[name] = code
-	self._bgPresetSelected = name
-	local ok, why = persistBgPresets()
-	return true, "Saved '" .. name .. "'" .. keptNote(ok, why)
-end
-
-function Library:LoadBackgroundPreset(name)
-	local code = bgPresets().codes[name]
-	if not code then
-		return false, "There is no preset called '" .. tostring(name) .. "'."
-	end
-	self._bgPresetSelected = name
-	if self:_bgDecode(code) then
-		return true, "Loaded '" .. name .. "'"
-	end
-	return false, "Could not apply '" .. name .. "'."
-end
-
-function Library:DeleteBackgroundPreset(name)
-	local store = bgPresets()
-	if not name or not store.codes[name] then
-		return false, "Pick a preset in 'Load preset' first."
-	end
-	store.codes[name] = nil
-	for i, n in ipairs(store.names) do
-		if n == name then
-			table.remove(store.names, i)
-			break
-		end
-	end
-	if store.auto == name then
-		store.auto = nil
-	end
-	if self._bgPresetSelected == name then
-		self._bgPresetSelected = nil
-	end
-	local ok, why = persistBgPresets()
-	return true, "Deleted '" .. name .. "'" .. (ok and "" or keptNote(ok, why))
-end
-
-function Library:SetAutoBackgroundPreset(name)
-	local store = bgPresets()
-	if not name then
-		store.auto = nil
-		local ok, why = persistBgPresets()
-		return true, "Auto-load is off" .. (ok and "" or keptNote(ok, why))
-	end
-	if not store.codes[name] then
-		return false, "There is no preset called '" .. tostring(name) .. "'."
-	end
-	store.auto = name
-	local ok, why = persistBgPresets()
-	return true, "'" .. name .. "' will load by itself when the UI opens" .. keptNote(ok, why)
-end
-
--- called while the window is built: the auto preset (the user's own choice) replaces a script's default Background
-function Library:_autoLoadBackground()
-	local store = bgPresets()
-	local name = store.auto
-	if not name or not store.codes[name] then
-		return false
-	end
-	self._bgPresetSelected = name
-	return self:_bgDecode(store.codes[name])
-end
-
--- Settings controls ----------------------------------------------------------
-
-function Library:_buildBackgroundSettings(host, S)
-	local win = self
-	host:Section("Background  (video / image)")
-	S.bgNote = host:Label("Easiest: drop a .webm / .mp4 / .png / .jpg into workspace/" .. BG_FOLDER .. ", press Refresh, pick it below.")
-
-	-- the folder: created on demand, listed through the executor's listfiles
-	local function ensureFolder(path)
-		local okF, has = uncRun("background folder", "isfolder", true, path)
-		if not (okF and has) then
-			uncRun("background folder", "makefolder", true, path)
-		end
-	end
-	local function listBgFiles()
-		local names = {}
-		if not uncFn("listfiles") then
-			return names, "this executor has no listfiles: type the file name in Source instead"
-		end
-		ensureFolder("NovaUI")
-		ensureFolder(BG_FOLDER)
-		local ok, list, why = uncRun("background folder", "listfiles", false, BG_FOLDER)
+	for _, fn in ipairs(self._themeHooks) do
+		local ok, err = pcall(fn)
 		if not ok then
-			return names, why
-		end
-		if type(list) ~= "table" then
-			return names, "executor function 'listfiles' returned " .. type(list) .. " instead of a list"
-		end
-		local seen = {}
-		for _, entry in ipairs(list) do
-			local name = string.match(tostring(entry), "([^/\\]+)$")
-			if name and not seen[name] and localBgFile(name) and #names < 100 then
-				seen[name] = true
-				table.insert(names, name)
-			end
-		end
-		table.sort(names, function(a, b)
-			return string.lower(a) < string.lower(b)
-		end)
-		return names
-	end
-	local function useFile(name)
-		local path, fileKind = localBgFile(name)
-		if not path then
-			S.bgNote:Set("That is not a usable file name (letters, digits, space - . _ ( ) and .webm .mp4 .png .jpg).")
-			return
-		end
-		local spec = { Dim = win._bg and win._bg.dim, Glass = win._bg and win._bg.glass, Match = win._bg and win._bg.match }
-		spec[fileKind == "video" and "Video" or "Image"] = path
-		win:_bgKeepMap(spec, path)
-		-- say "Loading" first: a folder file resolves at once, and its "ready" / error note must not be overwritten
-		S.bgNote:Set("Loading " .. name .. "...")
-		win:SetBackground(spec)
-	end
-	S.bgFiles = host:Dropdown("Files in folder", {}, function(name)
-		useFile(name)
-	end)
-	function S.refreshFiles()
-		local names, why = listBgFiles()
-		S.bgFiles:Refresh(names)
-		if why then
-			S.bgNote:Set("Could not list the folder: " .. tostring(why))
-		elseif #names == 0 then
-			S.bgNote:Set("No files yet. Put a .webm / .mp4 / .png / .jpg in workspace/" .. BG_FOLDER .. ", then press Refresh files.")
-		else
-			S.bgNote:Set(#names .. " file(s) found in workspace/" .. BG_FOLDER .. ". Pick one in 'Files in folder'.")
+			warn("[NovaUI] recolour hook error: " .. tostring(err))
 		end
 	end
-	host:Button("Refresh files", function()
-		S.refreshFiles()
-	end, { Hotkey = false })
-
-	local kindNow = "Video"
-	S.bgType = host:Dropdown("Type (for links / ids)", { "Video", "Image" }, function(v)
-		kindNow = v
-	end)
-	S.bgSource = host:Input("Source", "file name, asset id or https link, press Enter", function(text)
-		text = trimText(text)
-		if text == "" then
-			return
-		end
-		if localBgFile(text) then
-			return useFile(string.match(text, "([^/]+)$"))
-		end
-		local spec = { Dim = win._bg and win._bg.dim, Glass = win._bg and win._bg.glass, Match = win._bg and win._bg.match }
-		local source = string.match(text, "^%d+$") and tonumber(text) or text
-		spec[kindNow] = source
-		win:_bgKeepMap(spec, source)
-		S.bgNote:Set("Loading " .. string.lower(kindNow) .. "...")
-		win:SetBackground(spec)
-	end)
-	S.bgDim = host:Slider("Dim (readability)", math.floor(BG_MIN_DIM * 100), math.floor(BG_MAX_DIM * 100), math.floor(BG_DEFAULT_DIM * 100), function(v)
-		if not S.syncing then
-			win:SetBackgroundLevels(v / 100, nil)
-		end
-	end, { Suffix = "%" })
-	S.bgGlass = host:Slider("Glass (see-through buttons)", 0, math.floor(BG_MAX_GLASS * 100), math.floor(BG_DEFAULT_GLASS * 100), function(v)
-		if not S.syncing then
-			win:SetBackgroundLevels(nil, v / 100)
-		end
-	end, { Suffix = "%" })
-	S.bgMatch = host:Toggle("Match colours [beta]", false, function(on)
-		if S.syncing then
-			return
-		end
-		if not win:SetBackgroundMatch(on) then
-			S.syncing = true
-			S.bgMatch:Set(false, true)
-			S.syncing = false
-			local bg = win._bg
-			local path = bg and bg.source and localBgFile(bg.source)
-			local mapName = path and select(2, sidecarPathFor(path))
-			if bg and bg.mapProblem then
-				S.bgNote:Set("Colour matching is off: " .. bg.mapProblem)
-			elseif mapName then
-				S.bgNote:Set("No colour map next to this file. Run  python3 tools/novaui_tool.py colormap " .. string.match(path, "([^/]+)$") .. " --sidecar  and put " .. mapName .. " in the same folder, then pick the file again.")
-			else
-				S.bgNote:Set(bg and "Colour matching needs a colour map for this video/image: make one with tools/novaui_tool.py (see README), or use a Pixels picture." or "Set a background first.")
-			end
-		else
-			S.bgNote:Set(on and "Buttons and text now follow the colours behind them (beta)." or "Colour matching off.")
-		end
-	end, { Hotkey = false })
-	host:Button("Remove background", function()
-		win:ClearBackground()
-		S.bgNote:Set("Background removed.")
-	end, { Hotkey = false })
-
-	-- background presets: save the current background under a name, load it later, optionally by itself
-	host:Section("Background presets")
-	S.bgPresetNote = host:Label("Save the current background under a name, load it later, or let one load by itself.")
-	local presetName = ""
-	S.bgPresetName = host:Input("Preset name", "e.g. Night city", function(text)
-		presetName = text
-	end, { FireOnBlur = true })
-	local function autoText()
-		local auto = win:GetAutoBackgroundPreset()
-		return auto and ("Auto-load: '" .. auto .. "'.") or "Auto-load: off."
-	end
-	function S.refreshBgPresets()
-		S.bgPresetList:Refresh(win:GetBackgroundPresets())
-		local auto = win:GetAutoBackgroundPreset()
-		S.syncing = true
-		S.bgAuto:Set(auto ~= nil and auto == win._bgPresetSelected, true)
-		S.syncing = false
-	end
-	S.bgPresetList = host:Dropdown("Load preset", win:GetBackgroundPresets(), function(name)
-		local _, msg = win:LoadBackgroundPreset(name)
-		S.refreshBgPresets()
-		S.bgPresetNote:Set(msg .. ". " .. autoText())
-	end)
-	S.bgAuto = host:Toggle("Auto-load this preset on start", false, function(on)
-		if S.syncing then
-			return
-		end
-		if on then
-			local pick = win._bgPresetSelected
-			local ok, msg = false, nil
-			if pick then
-				ok, msg = win:SetAutoBackgroundPreset(pick)
-			end
-			S.bgPresetNote:Set(ok and msg or "Pick or save a preset first.")
-		else
-			local _, msg = win:SetAutoBackgroundPreset(nil)
-			S.bgPresetNote:Set(msg)
-		end
-		S.refreshBgPresets()
-	end, { Hotkey = false })
-	host:Button("Save background preset", function()
-		local _, msg = win:SaveBackgroundPreset(presetName ~= "" and presetName or S.bgPresetName:Get())
-		S.refreshBgPresets()
-		S.bgPresetNote:Set(msg .. " " .. autoText())
-	end, { Hotkey = false })
-	host:Button("Delete selected preset", function()
-		local _, msg = win:DeleteBackgroundPreset(win._bgPresetSelected)
-		S.refreshBgPresets()
-		S.bgPresetNote:Set(msg .. " " .. autoText())
-	end, { Hotkey = false })
-	if win._bgPresetSelected then
-		S.bgPresetList:Set(win._bgPresetSelected, true)
-	end
-	S.refreshBgPresets()
-	self._bgStatus = function(status)
-		if string.sub(status, 1, 6) == "failed" then
-			S.bgNote:Set("Could not load it (" .. string.sub(status, 9) .. ")")
-		elseif status == "ready" then
-			local bg = win._bg
-			if bg and bg.mapFile then
-				S.bgNote:Set("Background ready. Colour map found (" .. bg.mapFile .. "): Match colours [beta] can be switched on.")
-			elseif bg and bg.mapProblem then
-				S.bgNote:Set("Background ready, but " .. bg.mapProblem)
-			else
-				S.bgNote:Set("Background ready.")
-			end
-		elseif status == "slow" then
-			S.bgNote:Set(win._bg and win._bg.note or "Roblox is still loading the video.")
-		end
-	end
-	S.refreshFiles()
-end
-
-function Library:_bgSync()
-	local S = self._settings
-	if not S or not S.bgDim then
-		return
-	end
-	S.syncing = true
-	local bg = self._bg
-	if bg then
-		S.bgDim:Set(math.floor(bg.dim * 100 + 0.5), true)
-		S.bgGlass:Set(math.floor(bg.glass * 100 + 0.5), true)
-		S.bgMatch:Set(bg.match == true, true)
-	else
-		S.bgMatch:Set(false, true)
-	end
-	S.syncing = false
 end
 
 ----------------------------------------------------------------------
--- Kavo-style API (same calls as Kavo UI Library)
+-- Simple API: CreateLib > NewTab > NewSection > NewButton / NewToggle / ...
 ----------------------------------------------------------------------
 
 local function tipFor(name, info)
@@ -5357,8 +3966,8 @@ end
 
 local Section = {}
 Section.__index = Section
-local KavoTab = {}
-KavoTab.__index = KavoTab
+local NavTab = {}
+NavTab.__index = NavTab
 
 -- CreateLib(title, theme [, options])
 --   theme: "DarkTheme" | "LightTheme" | "GrapeTheme" | "BloodTheme" | "Ocean" | "Midnight" | "Sentinel" | "Synapse"
@@ -5388,7 +3997,7 @@ function Library.CreateLib(title, theme, options)
 end
 
 function Library:NewTab(name)
-	return setmetatable({ _tab = self:Tab(name) }, KavoTab)
+	return setmetatable({ _tab = self:Tab(name) }, NavTab)
 end
 
 local function targetWindow(self)
@@ -5467,21 +4076,12 @@ function Library.ChangeColor(self, key, color)
 	Library._recolor(win, { [key] = color })
 end
 
-function KavoTab:NewSection(name)
+function NavTab:NewSection(name)
 	local tab = self._tab
-	tab._order = tab._order + 1
-	local body = create("Frame", {
-		Name = "SectionBody",
-		LayoutOrder = tab._order,
-		Size = UDim2.new(1, 0, 0, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		Parent = tab.Page,
-	}, { listLayout(8) })
-	-- a tab-shaped host whose page is this section's body: elements land inside the section
-	local host = setmetatable({ Window = tab.Window, Name = tab.Name, Page = body, _order = 0 }, Tab)
-	return setmetatable({ _tab = host, _header = host:Section(name) }, Section)
+	local body, header = tab:_newCard(name)
+	-- a tab-shaped host whose rows go into this section's card
+	local host = setmetatable({ Window = tab.Window, Name = tab.Name, Page = body, _body = body, _order = 0, _root = tab }, Tab)
+	return setmetatable({ _tab = host, _header = header }, Section)
 end
 
 function Section:UpdateSection(newTitle)
@@ -5489,7 +4089,7 @@ function Section:UpdateSection(newTitle)
 end
 
 -- Optional last argument (NovaUI extra): { Hotkey = Enum.KeyCode.F | false, OnHotkeyChanged = fn }
-local function kavoOpts(name, info, extra)
+local function elementOpts(name, info, extra)
 	local o = { Tooltip = tipFor(name, info) }
 	if type(extra) == "table" then
 		for k, v in pairs(extra) do
@@ -5500,7 +4100,7 @@ local function kavoOpts(name, info, extra)
 end
 
 function Section:NewButton(name, info, callback, extra)
-	local obj = self._tab:Button(name, callback, kavoOpts(name, info, extra))
+	local obj = self._tab:Button(name, callback, elementOpts(name, info, extra))
 	return {
 		UpdateButton = function(_, newText)
 			obj:SetText(newText)
@@ -5515,7 +4115,7 @@ function Section:NewButton(name, info, callback, extra)
 end
 
 function Section:NewToggle(name, info, callback, extra)
-	local obj = self._tab:Toggle(name, false, callback, kavoOpts(name, info, extra))
+	local obj = self._tab:Toggle(name, false, callback, elementOpts(name, info, extra))
 	return {
 		SetHotkey = function(_, key)
 			return obj:SetHotkey(key)
@@ -5535,7 +4135,7 @@ function Section:NewToggle(name, info, callback, extra)
 	}
 end
 
--- Kavo argument order: (name, info, maxValue, minValue, callback)
+-- argument order: (name, info, maxValue, minValue, callback)
 function Section:NewSlider(name, info, maxValue, minValue, callback)
 	minValue = tonumber(minValue) or 0
 	local obj = self._tab:Slider(name, minValue, maxValue, minValue, callback, { Tooltip = tipFor(name, info) })
@@ -5859,10 +4459,8 @@ function Library.UNCTest(options)
 			out("[NovaUI UNC] feature  " .. title .. ": " .. entry.Note)
 		end
 	end
-	feature("Background presets saved to disk", { "writefile", "readfile", "isfile" }, "Background presets still work for this session only, and cannot auto-load next time.")
-	feature("Backgrounds from the NovaUI/backgrounds folder", { "getcustomasset (webm)", "getcustomasset (png)", "isfile" }, "You can still use asset ids or Pixels backgrounds.")
-	feature("File picker for the folder", { "listfiles" }, "Type the file name in the Source box instead.")
-	feature("Images / videos from links", { "writefile", "getcustomasset (png)" }, "Use asset ids or the folder instead.")
+	feature("Remember my key on the key screen", { "writefile", "readfile", "isfile" }, "The key has to be typed every time; the checkbox is hidden.")
+	feature("Logo from a png in workspace/NovaUI", { "getcustomasset (png)", "isfile" }, "Use an asset id or { User = \"Local\" } for the logo instead.")
 
 	local problemNames = {}
 	for _, r in ipairs(results) do
