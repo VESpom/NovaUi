@@ -891,7 +891,7 @@ test("enter screen: the Enter button is a solid accent button with a readable bo
 	check(Lib.__test.contrastRatio(enter.TextColor3, enter.BackgroundColor3) >= 4.5, "label contrast >= 4.5:1")
 	check(enter.TextSize >= 14, "label size >= 14")
 	eq(enter.Font.Name, "GothamBold", "bold font")
-	check(findByText(win.Gui, "Drag to move  ·  RightShift hides the menu") ~= nil, "hint explains dragging and the hide key")
+	check(findByText(win.Gui, "Drag to move  ·  RightShift hides the menu") == nil and findByName(win.Gui, "Hint") == nil, "no hint sentence on the Enter card")
 end)
 
 test("enter screen: hover and press change the Enter fill, leaving restores it", function()
@@ -920,7 +920,7 @@ test("login: every piece of text is readable (>= 4.5:1) on every theme, all stag
 			return Lib.__test.contrastRatio(fg, bg)
 		end
 		-- labels that sit directly on the card
-		for _, label in ipairs({ "Title", "Subtitle", "Hint", "KeyLabel", "Message", "CardClose" }) do
+		for _, label in ipairs({ "Title", "Subtitle", "KeyLabel", "Message", "CardClose" }) do
 			local d = findByName(gui, label)
 			check(d ~= nil, name .. ": " .. label .. " exists")
 			if d then
@@ -961,7 +961,7 @@ test("login: card matches the window, has the gradient border and a close button
 		hasGrad = hasGrad or M.classOf(ch) == "UIGradient"
 	end
 	check(not hasGrad, "border is one flat dim line, no gradient")
-	check(edge.Transparency >= 0.3, "border is quiet")
+	check(math.abs(edge.Color.R - edge.Color.B) < 0.03, "border is neutral grey, no accent colour")
 	check(findByName(win.Gui, "Glow") == nil and findByName(win.Gui, "BarFill") == nil, "no glow, no loading bar")
 	check(findByName(win.Gui, "CardClose") ~= nil, "close button present")
 end)
@@ -2038,8 +2038,7 @@ test("settings: changing a colour picker recolours the live window", function()
 	eq(win._scheme.SchemeColor, c3(255, 0, 0), "scheme updated")
 	eq(win.Theme.Accent, c3(255, 0, 0), "theme updated")
 	local e = win._edge.Color
-	check(e.R > e.G and e.R > e.B, "border follows the accent (dim red)")
-	check(e.R < 0.6, "and stays dim")
+	check(math.abs(e.R - e.B) < 0.03, "border stays neutral when the accent changes (no glow)")
 	S.pickers.Background:Set(c3(1, 2, 3))
 	eq(win._main.BackgroundColor3, c3(1, 2, 3), "window background recoloured")
 	S.pickers.TextColor:Set(c3(10, 200, 10))
@@ -2100,9 +2099,8 @@ test("settings: ChangeColor still works and goes through the same recolour", fun
 	local _, win = setWin()
 	win:ChangeColor("SchemeColor", c3(5, 6, 7))
 	eq(win.Theme.Accent, c3(5, 6, 7), "theme")
-	local before = win._edge.Color
 	win:ChangeColor("SchemeColor", c3(200, 0, 0))
-	check(win._edge.Color ~= before, "border repainted from the new accent")
+	check(math.abs(win._edge.Color.R - win._edge.Color.B) < 0.03, "border does not take the accent")
 	win:ChangeColor("Nope", c3(1, 1, 1))
 end)
 
@@ -2638,25 +2636,82 @@ end)
 ----------------------------------------------------------------------
 -- 11. New look: search, columns, section cards, key memory, Enter card
 ----------------------------------------------------------------------
-test("search: typing hides tabs that do not match; the highlight follows, or hides when its tab is hidden", function()
-	local _, win, a, b, c = tabsWindow()
-	win:SelectTab(c)
-	M.advance(1)
-	near(indicatorY(win), TAB_TOP + 2 * (TAB_H + TAB_GAP), 0.01, "on tab 3")
-	win._search.Text = "b"
+test("search: finds tabs, sections and single elements across the whole window", function()
+	local Lib = loadLib()
+	local win = Lib.new({ Loader = false })
+	local a, b, c = win:Tab("Main"), win:Tab("Player"), win:Tab("Misc")
+	a:Section("Combat")
+	a:Button("Kill all", function() end)
+	a:Toggle("God mode", false, function() end)
+	b:Section("Movement")
+	b:Toggle("Fly", false, function() end)
+	b:Toggle("Noclip", false, function() end)
+	c:Section("Extra")
+	c:Toggle("Show FPS", false, function() end)
+	local function row(tab, name)
+		return findByName(tab.Page, name)
+	end
+	win._search.Text = "noclip"
 	M.advance(0.1)
-	check(not a._button.Visible and b._button.Visible and not c._button.Visible, "only B shown")
-	check(not win._tabIndicator.Visible, "the selected tab is hidden, so is the highlight")
-	win._search.Text = "C"
+	check(not a._button.Visible and b._button.Visible and not c._button.Visible, "only the tab holding the element stays")
+	eq(win._selected, b, "the window jumps to that tab")
+	local rows = {}
+	for _, d in ipairs(b.Page:GetDescendants()) do
+		if d.Name == "Toggle" then rows[#rows + 1] = d end
+	end
+	check(not rows[1].Visible and rows[2].Visible, "inside it only the matching element shows (Fly hidden, Noclip shown)")
+	win._search.Text = "combat"
 	M.advance(0.1)
-	check(c._button.Visible and not b._button.Visible, "any case matches")
-	near(indicatorY(win), TAB_TOP, 0.01, "C is the first visible tab now")
-	win:Tab("Rage")
-	check(not win.Tabs[4]._button.Visible, "a new tab that the search hides stays hidden")
+	check(a._button.Visible and not b._button.Visible, "a section title finds its tab")
+	win._search.Text = "FPS"
+	M.advance(0.1)
+	check(c._button.Visible and not a._button.Visible, "any case matches")
+	eq(win._selected, c, "jumped to Misc")
+	win._search.Text = "Player"
+	M.advance(0.1)
+	check(b._button.Visible, "the tab name still matches")
+	for _, d in ipairs(b.Page:GetDescendants()) do
+		if d.Name == "Toggle" then check(d.Visible, "tab-name match shows everything inside") end
+	end
 	win._search.Text = ""
 	M.advance(0.1)
-	check(a._button.Visible and b._button.Visible and c._button.Visible and win.Tabs[4]._button.Visible, "all back")
-	near(indicatorY(win), TAB_TOP + 2 * (TAB_H + TAB_GAP), 0.01, "highlight back on slot 3")
+	check(a._button.Visible and b._button.Visible and c._button.Visible, "all tabs back")
+	for _, d in ipairs(b.Page:GetDescendants()) do
+		if d.Name == "Toggle" then check(d.Visible, "all elements back") end
+	end
+	win._search.Text = "zzz"
+	M.advance(0.1)
+	check(not a._button.Visible and not b._button.Visible and not c._button.Visible, "no match, nothing shown")
+	check(not win._tabIndicator.Visible, "and no highlight")
+	eq(win._search.PlaceholderText, "Search everything...", "placeholder says it searches everything")
+end)
+
+test("flat look: no gradients anywhere, small square corners only, no accent-coloured outlines", function()
+	local Lib = loadLib()
+	local win = Lib.new({ Loader = false, Subtitle = "v1" })
+	local tab = win:Tab("Main")
+	tab:Section("A")
+	tab:Button("b", function() end)
+	tab:Toggle("t", true, function() end)
+	tab:Slider("s", 0, 10, 5, function() end)
+	tab:Input("i", "x", function() end)
+	tab:Keybind("k", Enum.KeyCode.F, function() end)
+	tab:Dropdown("d", { "a" }, function() end)
+	win:SetSettingsOpen(true)
+	local grads, bigCorner, accentLines = 0, 0, 0
+	for _, d in ipairs(win.Gui:GetDescendants()) do
+		local c = M.classOf(d)
+		if c == "UIGradient" then
+			grads = grads + 1
+		elseif c == "UICorner" then
+			local r = M.propsOf(d).CornerRadius
+			if r.Offset > 6 or r.Scale > 0 then
+				bigCorner = bigCorner + 1
+			end
+		end
+	end
+	eq(grads, 0, "no UIGradient")
+	eq(bigCorner, 0, "no corner above 6px and no round pills")
 end)
 
 test("columns: a new section goes to the shorter column; Columns = 1 stacks them", function()
@@ -2838,13 +2893,13 @@ test("balanced colours: no big accent blocks; text readable on the quiet highlig
 		win:SelectTab(win.Tabs[1])
 		M.advance(0.5)
 		local cr = Lib.__test.contrastRatio
-		local fill = gradStart(win._tabIndicator)
+		local fill = win._tabIndicator.BackgroundColor3
 		check(cr(win.Tabs[1]._button.TextColor3, fill) >= 4.5, name .. ": selected tab text on its row")
-		check(cr(win._tabIndicator.Chevron.TextColor3, fill) >= 3, name .. ": chevron on its row")
+		check(gradStart(win._tabIndicator) == nil, name .. ": no gradient on the selected row")
 		local header = findByName(win._main, "Header")
-		local hfill = gradStart(header)
+		local hfill = header.BackgroundColor3
 		check(cr(findByName(header, "Title").TextColor3, hfill) >= 4.5, name .. ": section title on header")
-		check(cr(header.Bar.BackgroundColor3, hfill) >= 1.5, name .. ": accent marker visible on header")
+		check(findByName(header, "Bar") == nil and findByName(win._tabIndicator, "Chevron") == nil, name .. ": no vertical bars")
 		-- the accent never becomes the fill of the header or the selected row
 		check(hfill ~= win.Theme.Accent and fill ~= win.Theme.Accent, name .. ": accent is not a big fill")
 	end

@@ -168,7 +168,7 @@ local TAB_TOP = 0
 
 -- Enter screen
 local CARD_W = 340
-local CARD_H = { Welcome = 172, Key = 270 }
+local CARD_H = { Welcome = 144, Key = 270 }
 local STAGE_X, STAGE_Y = 18, 84
 local STAGE_W = CARD_W - 36
 local COLOR_BAD = Color3.fromRGB(255, 95, 110)
@@ -218,12 +218,13 @@ local function create(className, props, children)
 	return inst
 end
 
+-- Square with slightly softened corners everywhere: 3px on controls, 6px on big surfaces.
 local function corner(radius)
-	return create("UICorner", { CornerRadius = UDim.new(0, radius) })
+	return create("UICorner", { CornerRadius = UDim.new(0, radius >= 12 and 6 or 3) })
 end
 
 local function pillCorner()
-	return create("UICorner", { CornerRadius = UDim.new(1, 0) })
+	return create("UICorner", { CornerRadius = UDim.new(0, 3) })
 end
 
 local function stroke(color, transparency, thickness)
@@ -1260,18 +1261,18 @@ function Library:_themed(fn)
 	table.insert(self._themeHooks, fn)
 end
 
--- Thin dim border: the accent sunk into the background, nothing bright, no glow.
+-- Thin neutral border. No glow, no accent colour.
 function Library:_addEdge(parent)
 	local theme = self.Theme
 	local line = create("UIStroke", {
 		Color = GRAD_BASE,
 		Thickness = 1,
-		Transparency = 0.3,
+		Transparency = 0,
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 		Parent = parent,
 	})
 	local function paint()
-		line.Color = mix(theme.Accent, theme.Background, 0.7)
+		line.Color = mix(theme.Background, theme.Stroke, 0.14)
 	end
 	paint()
 	self:_themed(paint)
@@ -1334,7 +1335,6 @@ end
 function Library:_buildLoader(options, keyCfg, startAtKey)
 	local theme = self.Theme
 	local title = tostring(options.Title or "NovaUI")
-	local toggleName = (options.ToggleKey and options.ToggleKey.Name) or "RightShift"
 	local current = startAtKey and "Key" or "Welcome"
 	local interactive = { Welcome = {}, Key = {} }
 
@@ -1435,7 +1435,7 @@ function Library:_buildLoader(options, keyCfg, startAtKey)
 			Parent = card,
 		})
 	end
-	local welcome = stageFrame("Welcome", 70, current == "Welcome")
+	local welcome = stageFrame("Welcome", 40, current == "Welcome")
 	local keyStage = stageFrame("KeyStage", 172, current == "Key")
 	local stages = { Welcome = welcome, Key = keyStage }
 
@@ -1444,7 +1444,7 @@ function Library:_buildLoader(options, keyCfg, startAtKey)
 		local function base()
 			return mix(theme.ElementHover, theme.Accent, 0.1) -- neutral grey with a faint tint
 		end
-		local ring = stroke(theme.Accent, 0.6, 1)
+		local ring = stroke(theme.Stroke, 0.88, 1)
 		local btn = create("TextButton", {
 			Name = "Primary",
 			Position = UDim2.fromOffset(x, y),
@@ -1461,11 +1461,11 @@ function Library:_buildLoader(options, keyCfg, startAtKey)
 		btn.BackgroundColor3 = base()
 		self:_connect(btn.MouseEnter, function()
 			tween(btn, 0.12, { BackgroundColor3 = mix(base(), WHITE, 0.06) })
-			tween(ring, 0.12, { Transparency = 0.3 })
+			tween(ring, 0.12, { Transparency = 0.7 })
 		end)
 		self:_connect(btn.MouseLeave, function()
 			tween(btn, 0.12, { BackgroundColor3 = base() })
-			tween(ring, 0.12, { Transparency = 0.6 })
+			tween(ring, 0.12, { Transparency = 0.88 })
 		end)
 		self:_connect(btn.MouseButton1Down, function()
 			tween(btn, 0.06, { BackgroundColor3 = mix(base(), BLACK, 0.2) })
@@ -1479,7 +1479,7 @@ function Library:_buildLoader(options, keyCfg, startAtKey)
 		return btn
 	end
 	local function outlineButton(parent, text, x, y, w, h)
-		local ring = stroke(theme.Accent, 0.8, 1)
+		local ring = stroke(theme.Stroke, 0.88, 1)
 		local btn = create("TextButton", {
 			Name = "Secondary",
 			Position = UDim2.fromOffset(x, y),
@@ -1495,10 +1495,10 @@ function Library:_buildLoader(options, keyCfg, startAtKey)
 			Parent = parent,
 		}, { corner(9), ring })
 		self:_connect(btn.MouseEnter, function()
-			tween(ring, 0.12, { Transparency = 0.5 })
+			tween(ring, 0.12, { Transparency = 0.7 })
 		end)
 		self:_connect(btn.MouseLeave, function()
-			tween(ring, 0.12, { Transparency = 0.8 })
+			tween(ring, 0.12, { Transparency = 0.88 })
 		end)
 		return btn
 	end
@@ -1506,18 +1506,6 @@ function Library:_buildLoader(options, keyCfg, startAtKey)
 	-- welcome stage -----------------------------------------------------
 	local enterBtn = filledButton(welcome, "Enter  ›", 0, 0, STAGE_W, 40)
 	interactive.Welcome[1] = enterBtn
-	textLabel({
-		Name = "Hint",
-		Position = UDim2.fromOffset(0, 50),
-		Size = UDim2.new(1, 0, 0, 16),
-		Text = "Drag to move  ·  " .. toggleName .. " hides the menu",
-		Font = FONT_REGULAR,
-		TextSize = 11,
-		TextColor3 = textSub,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		Parent = welcome,
-	})
 
 	-- key stage ---------------------------------------------------------
 	local boxHome = UDim2.fromOffset(0, 20)
@@ -1530,7 +1518,7 @@ function Library:_buildLoader(options, keyCfg, startAtKey)
 		TextColor3 = textSub,
 		Parent = keyStage,
 	})
-	local boxStroke = stroke(theme.Accent, 0.6, 1)
+	local boxStroke = stroke(theme.Stroke, 0.88, 1)
 	local box = create("TextBox", {
 		Name = "KeyBox",
 		Position = boxHome,
@@ -1734,7 +1722,7 @@ function Library:_buildLoader(options, keyCfg, startAtKey)
 		tween(boxStroke, 0.1, { Color = colBad, Transparency = 0 })
 		task.delay(0.6, function()
 			if not self._destroyed then
-				tween(boxStroke, 0.2, { Color = theme.Accent, Transparency = 0.6 })
+				tween(boxStroke, 0.2, { Color = theme.Stroke, Transparency = 0.7 })
 			end
 		end)
 		task.spawn(function()
@@ -1876,7 +1864,7 @@ function Library:_buildLoader(options, keyCfg, startAtKey)
 			submit(false)
 		end)
 		self:_connect(box.FocusLost, function(enterPressed)
-			tween(boxStroke, 0.15, { Transparency = 0.6 })
+			tween(boxStroke, 0.15, { Transparency = 0.88 })
 			if enterPressed then
 				submit(false)
 			end
@@ -2102,7 +2090,7 @@ function Library.new(options)
 			BackgroundColor3 = COLOR_GOOD,
 			BorderSizePixel = 0,
 			Parent = topBar,
-		}, { pillCorner() })
+		}, { create("UICorner", { CornerRadius = UDim.new(0, 1) }) })
 		textLabel({
 			Name = "Subtitle",
 			Position = UDim2.fromOffset(66, 26),
@@ -2167,8 +2155,8 @@ function Library.new(options)
 		self:Close()
 	end)
 
-	-- search box: hides tabs whose name does not match
-	local searchRing = stroke(theme.Accent, 1, 1)
+	-- search box: finds tabs, sections and every element (buttons, toggles...) in the whole window
+	local searchRing = stroke(theme.Stroke, 0.9, 1)
 	self._search = create("TextBox", {
 		Name = "Search",
 		Position = UDim2.fromOffset(10, TOPBAR_H + 8),
@@ -2177,7 +2165,7 @@ function Library.new(options)
 		BorderSizePixel = 0,
 		ClearTextOnFocus = false,
 		Font = FONT_REGULAR,
-		PlaceholderText = "Search tabs...",
+		PlaceholderText = "Search everything...",
 		PlaceholderColor3 = theme.Muted,
 		Text = "",
 		TextColor3 = theme.Text,
@@ -2186,10 +2174,10 @@ function Library.new(options)
 		Parent = sidebar,
 	}, { corner(8), padding(10, 0, 10, 0), searchRing })
 	self:_connect(self._search.Focused, function()
-		tween(searchRing, 0.15, { Transparency = 0.6 })
+		tween(searchRing, 0.15, { Transparency = 0.7 })
 	end)
 	self:_connect(self._search.FocusLost, function()
-		tween(searchRing, 0.15, { Transparency = 1 })
+		tween(searchRing, 0.15, { Transparency = 0.9 })
 	end)
 	self:_connect(self._search:GetPropertyChangedSignal("Text"), function()
 		self:_filterTabs(self._search.Text)
@@ -2209,8 +2197,7 @@ function Library.new(options)
 	})
 	-- the highlight sits in the scrolling canvas next to (not inside) the layout holder,
 	-- so the list layout leaves it alone and it can glide between tabs
-	local indicatorGrad = create("UIGradient", { Rotation = 0 })
-	self._tabIndicator = create("Frame", {
+		self._tabIndicator = create("Frame", {
 		Name = "Indicator",
 		Position = UDim2.fromOffset(8, TAB_TOP),
 		Size = UDim2.new(1, -16, 0, TAB_H),
@@ -2221,23 +2208,10 @@ function Library.new(options)
 		Parent = self._tabList,
 	}, {
 		corner(9),
-		indicatorGrad,
-		textLabel({
-			Name = "Chevron",
-			AnchorPoint = Vector2.new(1, 0.5),
-			Position = UDim2.new(1, -10, 0.5, 0),
-			Size = UDim2.fromOffset(14, 20),
-			Text = "›",
-			Font = FONT_BOLD,
-			TextSize = 18,
-			TextColor3 = ON_ACCENT,
-			TextXAlignment = Enum.TextXAlignment.Center,
-		}),
 	})
 	local function paintIndicator()
 		local flat = mix(theme.ElementHover, theme.Accent, 0.12) -- quiet row, no bright gradient
-		indicatorGrad.Color = ColorSequence.new(flat, flat)
-		self._tabIndicator:FindFirstChild("Chevron").TextColor3 = legible(theme.Accent, flat, 3)
+		self._tabIndicator.BackgroundColor3 = flat
 	end
 	paintIndicator()
 	self:_themed(paintIndicator)
@@ -2547,12 +2521,62 @@ function Library:_placeIndicator(instant)
 	end
 end
 
--- Search tabs: a tab stays when its name contains the text (any case).
+-- The visible name of one element row: its "Label" text (the Label element is the text itself).
+local function rowName(row)
+	local first
+	for _, d in ipairs(row:GetDescendants()) do
+		local ok, isText = pcall(function()
+			return d.ClassName == "TextLabel" or d.ClassName == "TextButton"
+		end)
+		if ok and isText then
+			if d.Name == "Label" then
+				return d.Text
+			end
+			first = first or (d.Text ~= "" and d.Text or nil)
+		end
+	end
+	return first or ""
+end
+
+-- Search everything: a tab stays when its name matches, or when a section title or an element in it
+-- matches. Inside a tab only the matching sections/elements show. Empty text shows it all again.
 function Library:_filterTabs(text)
 	text = string.lower(trimText(text or ""))
+	local function has(s)
+		return string.find(string.lower(tostring(s or "")), text, 1, true) ~= nil
+	end
 	for _, tab in ipairs(self.Tabs) do
-		tab._shown = text == "" or string.find(string.lower(tab.Name), text, 1, true) ~= nil
+		local tabHit = text == "" or has(tab.Name)
+		local anyRow = false
+		for _, body in ipairs(tab.Page:GetDescendants()) do
+			if body.Name == "Body" and body.Parent and body.Parent.Name ~= "Body" then
+				local card = body.Parent
+				local header = card:FindFirstChild("Header")
+				local title = header and header:FindFirstChild("Title")
+				local cardHit = text == "" or tabHit or (title ~= nil and has(title.Text))
+				local rowHit = false
+				for _, row in ipairs(body:GetChildren()) do
+					if row.ClassName == "Frame" then
+						local hit = cardHit or has(rowName(row))
+						row.Visible = hit
+						rowHit = rowHit or hit
+					end
+				end
+				card.Visible = cardHit or rowHit
+				anyRow = anyRow or card.Visible
+			end
+		end
+		tab._shown = tabHit or anyRow
 		tab._button.Visible = tab._shown
+	end
+	-- the open tab has nothing to show: jump to the first tab that has
+	if text ~= "" and self._selected and not self._selected._shown then
+		for _, tab in ipairs(self.Tabs) do
+			if tab._shown then
+				self:SelectTab(tab)
+				break
+			end
+		end
 	end
 	self:_placeIndicator(true)
 end
@@ -2752,26 +2776,15 @@ function Tab:_newCard(title)
 			BorderSizePixel = 0,
 			Parent = card,
 		}, { corner(8) })
-		local grad = create("UIGradient", { Rotation = 0, Parent = header })
 		local function paint()
-			local flat = mix(theme.ElementHover, theme.Accent, 0.14) -- quiet tint, no bright gradient
-			grad.Color = ColorSequence.new(flat, flat)
+			header.BackgroundColor3 = mix(theme.ElementHover, theme.Accent, 0.14) -- quiet tint, flat
 		end
 		paint()
 		win:_themed(paint)
-		create("Frame", {
-			Name = "Bar",
-			AnchorPoint = Vector2.new(0, 0.5),
-			Position = UDim2.new(0, 8, 0.5, 0),
-			Size = UDim2.fromOffset(3, 14),
-			BackgroundColor3 = theme.Accent,
-			BorderSizePixel = 0,
-			Parent = header,
-		}, { pillCorner() })
 		local label = textLabel({
 			Name = "Title",
-			Position = UDim2.fromOffset(20, 0),
-			Size = UDim2.new(1, -58, 1, 0),
+			Position = UDim2.fromOffset(10, 0),
+			Size = UDim2.new(1, -48, 1, 0),
 			Text = tostring(title),
 			Font = FONT_BOLD,
 			TextSize = 13,
@@ -2908,7 +2921,7 @@ function Tab:_hotkey(parent, opts, fire, label, chipProps)
 		end
 		chip.Text = listening and "..." or chipText(hk.key)
 		chip.TextColor3 = (listening or hk.key) and accentText or mutedText
-		tween(chipStroke, 0.15, { Transparency = listening and 0 or 0.65, Color = theme.Accent })
+		tween(chipStroke, 0.15, { Transparency = listening and 0.5 or 0.88, Color = theme.Stroke })
 	end
 
 	function hk.SetKey(_, key, silent)
@@ -2927,7 +2940,7 @@ function Tab:_hotkey(parent, opts, fire, label, chipProps)
 	hk.fire = function()
 		fire()
 		if chip then
-			tween(chipStroke, 0.08, { Transparency = 0, Color = theme.AccentLight })
+			tween(chipStroke, 0.08, { Transparency = 0.5, Color = theme.Stroke })
 			task.delay(0.2, function()
 				if not win._destroyed and not listening then
 					refresh()
@@ -2937,7 +2950,7 @@ function Tab:_hotkey(parent, opts, fire, label, chipProps)
 	end
 
 	if chipProps and win._showChips then
-		chipStroke = stroke(theme.Accent, 0.65, 1)
+		chipStroke = stroke(theme.Stroke, 0.88, 1)
 		chip = create("TextButton", {
 			Name = "Hotkey",
 			AnchorPoint = chipProps.AnchorPoint,
@@ -3018,19 +3031,10 @@ function Tab:Button(text, callback, opts)
 		Text = "",
 		Parent = row,
 	}, { corner(7), stroke(theme.Stroke, 0.9, 1) })
-	create("Frame", {
-		Name = "Bar",
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 8, 0.5, 0),
-		Size = UDim2.fromOffset(3, 14),
-		BackgroundColor3 = theme.Accent,
-		BorderSizePixel = 0,
-		Parent = btn,
-	}, { pillCorner() })
 	local label = textLabel({
 		Name = "Label",
-		Position = UDim2.fromOffset(20, 0),
-		Size = UDim2.new(1, -44, 1, 0),
+		Position = UDim2.fromOffset(10, 0),
+		Size = UDim2.new(1, -34, 1, 0),
 		Text = tostring(text),
 		TextSize = 13,
 		TextColor3 = theme.Text,
@@ -3177,7 +3181,7 @@ function Tab:Toggle(text, default, callback, opts)
 	end)
 	win:_connect(btn.MouseEnter, function()
 		if not state then
-			tween(boxStroke, 0.12, { Transparency = 0.6, Color = theme.Accent })
+			tween(boxStroke, 0.12, { Transparency = 0.7, Color = theme.Stroke })
 		end
 	end)
 	win:_connect(btn.MouseLeave, function()
@@ -3382,7 +3386,7 @@ function Tab:Input(text, placeholder, callback, opts)
 	}, { corner(7), padding(10, 0, 10, 0), boxStroke })
 
 	win:_connect(box.Focused, function()
-		tween(boxStroke, 0.15, { Transparency = 0.6, Color = theme.Accent })
+		tween(boxStroke, 0.15, { Transparency = 0.7, Color = theme.Stroke })
 	end)
 	win:_connect(box.FocusLost, function(enterPressed)
 		tween(boxStroke, 0.15, { Transparency = 0.9, Color = theme.Stroke })
