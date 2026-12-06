@@ -795,7 +795,7 @@ test("tabs: button text colours follow the selection", function()
 	local _, win, a, b = tabsWindow()
 	win:SelectTab(b)
 	M.advance(0.5)
-	check(b._button.TextColor3 == Color3.fromRGB(250, 250, 252), "selected tab text sits on the accent highlight")
+	check(b._button.TextColor3 == win.Theme.Text, "selected tab text is the normal text colour")
 	check(a._button.TextColor3 == win.Theme.Muted, "other tab is muted")
 end)
 
@@ -2799,6 +2799,49 @@ test("remember key: a failing writefile is blamed on the executor and the unlock
 	check(r.done and r.ok, "unlocked anyway")
 	check(warned("writefile"), "the executor function is named")
 	wipeExec()
+end)
+
+test("balanced colours: no big accent blocks; text readable on the quiet highlight, header and Enter button on all themes", function()
+	local names = { "LightTheme", "DarkTheme", "GrapeTheme", "BloodTheme", "Ocean", "Midnight", "Sentinel", "Synapse" }
+	local function gradStart(d)
+		for _, ch in ipairs(d:GetChildren()) do
+			if M.classOf(ch) == "UIGradient" then
+				return ch.Color.Keypoints[1].Value
+			end
+		end
+	end
+	for _, name in ipairs(names) do
+		local Lib = loadLib()
+		local win = Lib.CreateLib("Hub", name, { Loader = false })
+		local tab = win:NewTab("Main")
+		tab:NewSection("Combat")
+		win:SelectTab(win.Tabs[1])
+		M.advance(0.5)
+		local cr = Lib.__test.contrastRatio
+		local fill = gradStart(win._tabIndicator)
+		check(cr(win.Tabs[1]._button.TextColor3, fill) >= 4.5, name .. ": selected tab text on its row")
+		check(cr(win._tabIndicator.Chevron.TextColor3, fill) >= 3, name .. ": chevron on its row")
+		local header = findByName(win._main, "Header")
+		local hfill = gradStart(header)
+		check(cr(findByName(header, "Title").TextColor3, hfill) >= 4.5, name .. ": section title on header")
+		check(cr(header.Bar.BackgroundColor3, hfill) >= 1.5, name .. ": accent marker visible on header")
+		-- the accent never becomes the fill of the header or the selected row
+		check(hfill ~= win.Theme.Accent and fill ~= win.Theme.Accent, name .. ": accent is not a big fill")
+	end
+	for _, name in ipairs(names) do
+		local Lib = loadLib()
+		task.spawn(function() pcall(Lib.CreateLib, "Hub", name, {}) end)
+		M.advance(0.2)
+		local enter = findByText(currentGui(), "Enter  ›")
+		local accent
+		for _, ch in ipairs(enter:GetChildren()) do
+			if M.classOf(ch) == "UIStroke" then
+				accent = ch.Color
+			end
+		end
+		check(accent ~= nil and enter.BackgroundColor3 ~= accent and Lib.__test.contrastRatio(enter.TextColor3, enter.BackgroundColor3) >= 4.5, name .. ": Enter is a quiet button with readable text")
+		clearExecutor()
+	end
 end)
 
 ----------------------------------------------------------------------

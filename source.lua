@@ -58,16 +58,16 @@ Tab.__index = Tab
 ----------------------------------------------------------------------
 
 local DEFAULT_THEME = {
-	Background = Color3.fromRGB(10, 8, 16),
-	Panel = Color3.fromRGB(15, 12, 23),
-	Element = Color3.fromRGB(21, 17, 32),
-	ElementHover = Color3.fromRGB(30, 25, 45),
-	Off = Color3.fromRGB(46, 40, 66),
+	Background = Color3.fromRGB(15, 14, 19),
+	Panel = Color3.fromRGB(20, 19, 25),
+	Element = Color3.fromRGB(26, 25, 32),
+	ElementHover = Color3.fromRGB(35, 33, 43),
+	Off = Color3.fromRGB(52, 50, 63),
 	Stroke = Color3.fromRGB(255, 255, 255), -- always used with high transparency
-	Text = Color3.fromRGB(232, 228, 245),
-	Muted = Color3.fromRGB(135, 128, 165),
-	Accent = Color3.fromRGB(128, 90, 226),
-	AccentLight = Color3.fromRGB(165, 138, 240),
+	Text = Color3.fromRGB(230, 228, 238),
+	Muted = Color3.fromRGB(140, 137, 155),
+	Accent = Color3.fromRGB(143, 120, 222),
+	AccentLight = Color3.fromRGB(176, 158, 238),
 	White = Color3.fromRGB(255, 255, 255),
 }
 
@@ -86,9 +86,9 @@ end
 local SCHEME_KEYS = { "SchemeColor", "Background", "Header", "TextColor", "ElementColor" }
 local SCHEMES = {
 	DarkTheme = {
-		SchemeColor = Color3.fromRGB(128, 90, 226), Background = Color3.fromRGB(10, 8, 16),
-		Header = Color3.fromRGB(15, 12, 23), TextColor = Color3.fromRGB(232, 228, 245),
-		ElementColor = Color3.fromRGB(21, 17, 32),
+		SchemeColor = Color3.fromRGB(143, 120, 222), Background = Color3.fromRGB(15, 14, 19),
+		Header = Color3.fromRGB(20, 19, 25), TextColor = Color3.fromRGB(230, 228, 238),
+		ElementColor = Color3.fromRGB(26, 25, 32),
 	},
 	LightTheme = {
 		SchemeColor = Color3.fromRGB(80, 120, 255), Background = Color3.fromRGB(245, 245, 250),
@@ -1285,7 +1285,7 @@ function Library:_addLogo(parent, size, pos, radius, textSize)
 		Name = "Logo",
 		Position = pos,
 		Size = UDim2.fromOffset(size, size),
-		BackgroundColor3 = readableFill(theme.Accent),
+		BackgroundColor3 = GRAD_BASE,
 		BorderSizePixel = 0,
 		Parent = parent,
 	}, { corner(radius) })
@@ -1315,9 +1315,13 @@ function Library:_addLogo(parent, size, pos, radius, textSize)
 		letter.TextTransparency = 1
 	end
 	table.insert(self._logos, { image = image, letter = letter })
-	self:_themed(function()
-		holder.BackgroundColor3 = readableFill(theme.Accent)
-	end)
+	local function paintLogo()
+		local fill = mix(theme.ElementHover, theme.Accent, 0.22) -- quiet tint, not a purple block
+		holder.BackgroundColor3 = fill
+		letter.TextColor3 = legible(theme.Accent, fill, 4.5)
+	end
+	paintLogo()
+	self:_themed(paintLogo)
 	return holder
 end
 
@@ -1437,34 +1441,40 @@ function Library:_buildLoader(options, keyCfg, startAtKey)
 
 	-- buttons: one filled (the main action), one outlined ------------------
 	local function filledButton(parent, text, x, y, w, h)
-		local fill = readableFill(theme.Accent)
+		local function base()
+			return mix(theme.ElementHover, theme.Accent, 0.1) -- neutral grey with a faint tint
+		end
+		local ring = stroke(theme.Accent, 0.6, 1)
 		local btn = create("TextButton", {
 			Name = "Primary",
 			Position = UDim2.fromOffset(x, y),
 			Size = UDim2.fromOffset(w, h),
-			BackgroundColor3 = fill,
+			BackgroundColor3 = GRAD_BASE,
 			AutoButtonColor = false,
 			BorderSizePixel = 0,
 			Font = FONT_BOLD,
 			TextSize = 14,
-			TextColor3 = ON_ACCENT,
+			TextColor3 = theme.Text,
 			Text = text,
 			Parent = parent,
-		}, { corner(9) })
+		}, { corner(9), ring })
+		btn.BackgroundColor3 = base()
 		self:_connect(btn.MouseEnter, function()
-			tween(btn, 0.12, { BackgroundColor3 = mix(readableFill(theme.Accent), WHITE, 0.14) })
+			tween(btn, 0.12, { BackgroundColor3 = mix(base(), WHITE, 0.06) })
+			tween(ring, 0.12, { Transparency = 0.3 })
 		end)
 		self:_connect(btn.MouseLeave, function()
-			tween(btn, 0.12, { BackgroundColor3 = readableFill(theme.Accent) })
+			tween(btn, 0.12, { BackgroundColor3 = base() })
+			tween(ring, 0.12, { Transparency = 0.6 })
 		end)
 		self:_connect(btn.MouseButton1Down, function()
-			tween(btn, 0.06, { BackgroundColor3 = mix(readableFill(theme.Accent), BLACK, 0.2) })
+			tween(btn, 0.06, { BackgroundColor3 = mix(base(), BLACK, 0.2) })
 		end)
 		self:_connect(btn.MouseButton1Up, function()
-			tween(btn, 0.1, { BackgroundColor3 = mix(readableFill(theme.Accent), WHITE, 0.14) })
+			tween(btn, 0.1, { BackgroundColor3 = mix(base(), WHITE, 0.06) })
 		end)
 		self:_themed(function()
-			btn.BackgroundColor3 = readableFill(theme.Accent)
+			btn.BackgroundColor3 = base()
 		end)
 		return btn
 	end
@@ -2225,9 +2235,9 @@ function Library.new(options)
 		}),
 	})
 	local function paintIndicator()
-		local fill = readableFill(theme.Accent)
-		local flat = mix(fill, BLACK, 0.35) -- flat dark purple, no bright gradient
+		local flat = mix(theme.ElementHover, theme.Accent, 0.12) -- quiet row, no bright gradient
 		indicatorGrad.Color = ColorSequence.new(flat, flat)
+		self._tabIndicator:FindFirstChild("Chevron").TextColor3 = legible(theme.Accent, flat, 3)
 	end
 	paintIndicator()
 	self:_themed(paintIndicator)
@@ -2504,7 +2514,7 @@ local PAGE_IN, PAGE_OUT = 0.28, 0.14
 
 local function styleTab(tab, selected)
 	local theme = tab.Window.Theme
-	tween(tab._button, 0.2, { TextColor3 = selected and ON_ACCENT or theme.Muted })
+	tween(tab._button, 0.2, { TextColor3 = selected and theme.Text or theme.Muted })
 end
 
 -- position of a tab among the tabs the search currently shows (nil = hidden)
@@ -2744,8 +2754,7 @@ function Tab:_newCard(title)
 		}, { corner(8) })
 		local grad = create("UIGradient", { Rotation = 0, Parent = header })
 		local function paint()
-			local fill = readableFill(theme.Accent)
-			local flat = mix(fill, BLACK, 0.5) -- flat dark purple, no bright gradient
+			local flat = mix(theme.ElementHover, theme.Accent, 0.14) -- quiet tint, no bright gradient
 			grad.Color = ColorSequence.new(flat, flat)
 		end
 		paint()
@@ -2755,7 +2764,7 @@ function Tab:_newCard(title)
 			AnchorPoint = Vector2.new(0, 0.5),
 			Position = UDim2.new(0, 8, 0.5, 0),
 			Size = UDim2.fromOffset(3, 14),
-			BackgroundColor3 = ON_ACCENT,
+			BackgroundColor3 = theme.Accent,
 			BorderSizePixel = 0,
 			Parent = header,
 		}, { pillCorner() })
@@ -2766,11 +2775,11 @@ function Tab:_newCard(title)
 			Text = tostring(title),
 			Font = FONT_BOLD,
 			TextSize = 13,
-			TextColor3 = ON_ACCENT,
+			TextColor3 = theme.Text,
 			TextTruncate = Enum.TextTruncate.AtEnd,
 			Parent = header,
 		})
-		local ring = stroke(ON_ACCENT, 0.7, 1)
+		local ring = stroke(theme.Stroke, 0.88, 1)
 		local fold = create("TextButton", {
 			Name = "Fold",
 			AnchorPoint = Vector2.new(1, 0.5),
@@ -2781,15 +2790,15 @@ function Tab:_newCard(title)
 			BorderSizePixel = 0,
 			Font = FONT_BOLD,
 			TextSize = 14,
-			TextColor3 = ON_ACCENT,
+			TextColor3 = theme.Muted,
 			Text = "–",
 			Parent = header,
 		}, { corner(6), ring })
 		win:_connect(fold.MouseEnter, function()
-			tween(ring, 0.1, { Transparency = 0.5 })
+			tween(ring, 0.1, { Transparency = 0.6 })
 		end)
 		win:_connect(fold.MouseLeave, function()
-			tween(ring, 0.1, { Transparency = 0.7 })
+			tween(ring, 0.1, { Transparency = 0.88 })
 		end)
 		win:_connect(fold.Activated, function()
 			body.Visible = not body.Visible
