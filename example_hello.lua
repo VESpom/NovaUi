@@ -10,29 +10,29 @@ local Window = Library.CreateLib("My Hub", "DarkTheme", {
 -- tab 1
 local Main = Window:NewTab("Main")
 local Actions = Main:NewSection("Actions")
-Actions:NewButton("Say hello", "Prints in the console", function()
+Actions:NewButton("Say hello", function()
 	print("hello") -- your code goes here
 end)
-Actions:NewToggle("God mode", "Example toggle", function(on)
+Actions:NewToggle("God mode", function(on)
 	print("God mode", on) -- your code goes here
 end)
 
 -- tab 2
 local Player = Window:NewTab("Player")
 local Move = Player:NewSection("Movement")
-Move:NewToggle("Fly", "Example toggle", function(on)
+Move:NewToggle("Fly", function(on)
 	print("Fly", on)
 end)
-Move:NewToggle("Noclip", "Example toggle", function(on)
+Move:NewToggle("Noclip", true, function(on) -- true = starts On
 	print("Noclip", on)
 end)
 
 -- tab 3
 local Misc = Window:NewTab("Misc")
 local Extra = Misc:NewSection("Extra")
-Extra:NewToggle("Show FPS", "Example toggle", function(on)
+Extra:NewToggle("Show FPS", function(on)
 	print("Show FPS", on)
 end)
-Extra:NewButton("Close UI", "Hides the window", function()
-	Library:ToggleUI()
+Extra:NewButton("Hide UI", function()
+	Library:ToggleUI() -- on a phone the Menu button brings it back
 end)

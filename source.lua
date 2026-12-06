@@ -168,7 +168,7 @@ local TAB_TOP = 0
 
 -- Enter screen
 local CARD_W = 340
-local CARD_H = { Welcome = 144, Key = 270 }
+local CARD_H = { Welcome = 148, Key = 270 }
 local STAGE_X, STAGE_Y = 18, 84
 local STAGE_W = CARD_W - 36
 local COLOR_BAD = Color3.fromRGB(255, 95, 110)
@@ -295,6 +295,28 @@ end
 local function isPress(input)
 	return input.UserInputType == Enum.UserInputType.MouseButton1
 		or input.UserInputType == Enum.UserInputType.Touch
+end
+
+-- Phones and tablets: bigger touch targets, no hotkey boxes, a window that fits the screen.
+local function uisFlag(name)
+	local ok, v = pcall(function()
+		return UserInputService[name]
+	end)
+	return ok and v == true
+end
+
+local function isTouch()
+	return uisFlag("TouchEnabled")
+end
+
+local function keyboardless()
+	return isTouch() and not uisFlag("KeyboardEnabled")
+end
+
+local TOUCH_ROW = 40 -- comfortable minimum height of a tappable row on touch screens
+
+local function rowH(win, h)
+	return win._touch and math.max(h, TOUCH_ROW) or h
 end
 
 local function viewport()
@@ -791,6 +813,16 @@ end
 
 function Library:_updateScale()
 	local vp = viewport()
+	if self._touch then
+		-- rotate the phone: the window follows the new screen size
+		local size = Vector2.new(math.max(480, math.min(self._wantSize.X, vp.X - 24)), math.max(250, math.min(self._wantSize.Y, vp.Y - 24)))
+		if size ~= self._size then
+			self._size = size
+			if self._opened and self.Visible and not self.Minimized then
+				self._main.Size = UDim2.fromOffset(size.X, size.Y)
+			end
+		end
+	end
 	local s = math.min(1, (vp.X - 24) / self._size.X, (vp.Y - 24) / self._size.Y)
 	self._uiScale.Scale = math.max(s, 0.4)
 	if self._loaderScale then
@@ -955,6 +987,9 @@ function Library:_expand()
 	self._token = (self._token or 0) + 1
 	main.Visible = true
 	self.Visible = true
+	if self._launcher then
+		self._launcher.Visible = false
+	end
 	main.Size = UDim2.fromOffset(self._size.X * 0.7, TOPBAR_H)
 	local height = self.Minimized and TOPBAR_H or self._size.Y
 	tween(main, 0.45, { Size = UDim2.fromOffset(self._size.X, height) }, STYLE_BACK)
@@ -983,6 +1018,9 @@ function Library:_collapse(onDone)
 				return
 			end
 			main.Visible = false
+			if self._launcher and not self._closing then
+				self._launcher.Visible = true
+			end
 			if onDone then
 				onDone()
 			end
@@ -1435,7 +1473,7 @@ function Library:_buildLoader(options, keyCfg, startAtKey)
 			Parent = card,
 		})
 	end
-	local welcome = stageFrame("Welcome", 40, current == "Welcome")
+	local welcome = stageFrame("Welcome", 44, current == "Welcome")
 	local keyStage = stageFrame("KeyStage", 172, current == "Key")
 	local stages = { Welcome = welcome, Key = keyStage }
 
@@ -1504,7 +1542,7 @@ function Library:_buildLoader(options, keyCfg, startAtKey)
 	end
 
 	-- welcome stage -----------------------------------------------------
-	local enterBtn = filledButton(welcome, "Enter  ›", 0, 0, STAGE_W, 40)
+	local enterBtn = filledButton(welcome, "Enter", 0, 0, STAGE_W, 44)
 	interactive.Welcome[1] = enterBtn
 
 	-- key stage ---------------------------------------------------------
@@ -1966,7 +2004,18 @@ function Library.new(options)
 	self._columns = options.Columns == 1 and 1 or 2 -- sections sit in two columns unless Columns = 1
 	self.Tabs = {}
 	self._tabsByName = {}
-	self._size = options.Size or Vector2.new(700, 430)
+	self._wantSize = options.Size or Vector2.new(700, 430)
+	self._touch = isTouch()
+	self._tabH = self._touch and 40 or TAB_H
+	if self._touch and options.Columns == nil and viewport().X < 760 then
+		self._columns = 1 -- a phone is too narrow for two columns
+	end
+	self._size = self._wantSize
+	if self._touch then
+		-- touch: the window takes the room the screen has instead of shrinking the text
+		local vp = viewport()
+		self._size = Vector2.new(math.max(480, math.min(self._wantSize.X, vp.X - 24)), math.max(250, math.min(self._wantSize.Y, vp.Y - 24)))
+	end
 	self._destroyed = false
 	self._opened = false
 	self.Visible = false
@@ -1974,7 +2023,7 @@ function Library.new(options)
 	self._hotkeys = {}
 	self._hotkeyIds = {}
 	self._keepOnScreen = options.KeepOnScreen ~= false
-	self._showChips = options.Hotkeys ~= false -- Hotkeys = false hides the hotkey boxes (code-set Hotkey keys still work)
+	self._showChips = options.Hotkeys ~= false and not keyboardless() -- no keyboard, no hotkey boxes; Hotkeys = false hides them too (code-set keys still work)
 
 	-- Optional key system. No KeySystem option = no gate, the window opens after Enter as before.
 	local keyCfg = nil
@@ -2116,13 +2165,14 @@ function Library.new(options)
 	})
 
 	-- round outlined buttons, like the reference
+	local btnSize = self._touch and 36 or 28
 	local function windowButton(name, text, xOffset, hoverColor)
 		local ring = stroke(theme.Stroke, 0.85, 1)
 		local button = create("TextButton", {
 			Name = name,
 			AnchorPoint = Vector2.new(1, 0.5),
 			Position = UDim2.new(1, xOffset, 0.5, 0),
-			Size = UDim2.fromOffset(28, 28),
+			Size = UDim2.fromOffset(btnSize, btnSize),
 			BackgroundTransparency = 1,
 			AutoButtonColor = false,
 			BorderSizePixel = 0,
@@ -2142,8 +2192,9 @@ function Library.new(options)
 		end)
 		return button
 	end
-	self._gear = windowButton("Settings", "⚙", -82, theme.Accent)
-	self._minButton = windowButton("Minimize", "–", -48, theme.Text)
+	local gap = btnSize + 6
+	self._gear = windowButton("Settings", "⚙", -(14 + gap * 2), theme.Accent)
+	self._minButton = windowButton("Minimize", "–", -(14 + gap), theme.Text)
 	local closeButton = windowButton("Close", "×", -14, COLOR_BAD)
 	self:_connect(self._gear.Activated, function()
 		self:ToggleSettings()
@@ -2200,7 +2251,7 @@ function Library.new(options)
 		self._tabIndicator = create("Frame", {
 		Name = "Indicator",
 		Position = UDim2.fromOffset(8, TAB_TOP),
-		Size = UDim2.new(1, -16, 0, TAB_H),
+		Size = UDim2.new(1, -16, 0, self._tabH),
 		BackgroundColor3 = GRAD_BASE,
 		BorderSizePixel = 0,
 		Visible = false,
@@ -2287,6 +2338,26 @@ function Library.new(options)
 
 	-- behaviour ----------------------------------------------------------
 	self:_makeDraggable(topBar, main)
+	-- a hidden window has no ToggleKey on a phone: a small "Menu" button brings it back
+	if self._touch then
+		self._launcher = create("TextButton", {
+			Name = "Launcher",
+			Position = UDim2.fromOffset(12, 12),
+			Size = UDim2.fromOffset(72, 40),
+			BackgroundColor3 = theme.Element,
+			AutoButtonColor = false,
+			BorderSizePixel = 0,
+			Font = FONT_MEDIUM,
+			TextSize = 14,
+			TextColor3 = theme.Text,
+			Text = "Menu",
+			Visible = false,
+			Parent = self.Gui,
+		}, { corner(8), stroke(theme.Stroke, 0.85, 1) })
+		self:_connect(self._launcher.Activated, function()
+			self:SetVisible(true)
+		end)
+	end
 	self:_updateScale()
 	local camera = Workspace.CurrentCamera
 	if camera then
@@ -2457,17 +2528,8 @@ function Library:Notify(title, text, duration)
 		TextColor3 = Color3.fromRGB(180, 180, 200),
 		Parent = note,
 	})
-	local bar = create("Frame", {
-		Name = "Timer",
-		LayoutOrder = 3,
-		Size = UDim2.new(1, 0, 0, 2),
-		BackgroundColor3 = theme.Accent,
-		BorderSizePixel = 0,
-		Parent = note,
-	}, { pillCorner() })
 
 	tween(note, 0.25, { GroupTransparency = 0 })
-	tween(bar, duration, { Size = UDim2.new(0, 0, 0, 2) }, Enum.EasingStyle.Linear)
 	task.delay(duration, function()
 		if self._destroyed then
 			return
@@ -2512,7 +2574,7 @@ function Library:_placeIndicator(instant)
 		indicator.Visible = false
 		return
 	end
-	local goal = UDim2.fromOffset(8, TAB_TOP + (slot - 1) * (TAB_H + TAB_GAP))
+	local goal = UDim2.fromOffset(8, TAB_TOP + (slot - 1) * (self._tabH + TAB_GAP))
 	if instant or not indicator.Visible then
 		indicator.Position = goal
 		indicator.Visible = true
@@ -2590,7 +2652,7 @@ function Library:Tab(name, icon)
 	tab._button = create("TextButton", {
 		Name = "Tab_" .. name,
 		LayoutOrder = tab._index,
-		Size = UDim2.new(1, 0, 0, TAB_H),
+		Size = UDim2.new(1, 0, 0, self._tabH),
 		BackgroundTransparency = 1,
 		AutoButtonColor = false,
 		BorderSizePixel = 0,
@@ -2707,7 +2769,6 @@ function Library:SelectTab(target)
 	previous._hideToken = (previous._hideToken or 0) + 1
 	local hideToken = previous._hideToken
 	tween(previous._holder, PAGE_OUT, { GroupTransparency = 1 })
-	tween(previous.Page, PAGE_OUT, { Position = UDim2.fromOffset(0, -8 * dir) })
 	task.delay(PAGE_OUT, function()
 		if not self._destroyed and previous._hideToken == hideToken and self._selected ~= previous then
 			previous._holder.Visible = false
@@ -2716,9 +2777,7 @@ function Library:SelectTab(target)
 
 	tab._hideToken = (tab._hideToken or 0) + 1 -- cancels a pending hide of this same page
 	tab._holder.Visible = true
-	tab.Page.Position = UDim2.fromOffset(0, 14 * dir)
 	tween(tab._holder, PAGE_IN, { GroupTransparency = 0 }, STYLE_QUART)
-	tween(tab.Page, PAGE_IN, { Position = UDim2.fromOffset(0, 0) }, STYLE_QUART)
 end
 
 
@@ -2878,6 +2937,7 @@ function Tab:Label(text)
 end
 
 local CHIP_W, CHIP_H = 46, 22
+local TOGGLE_STATE_W = 28 -- width of the On / Off word next to a toggle
 local SHORT_KEYS = {
 	One = "1", Two = "2", Three = "3", Four = "4", Five = "5", Six = "6", Seven = "7", Eight = "8", Nine = "9", Zero = "0",
 	LeftShift = "LShift", RightShift = "RShift", LeftControl = "LCtrl", RightControl = "RCtrl", LeftAlt = "LAlt",
@@ -3020,7 +3080,7 @@ function Tab:Button(text, callback, opts)
 	end
 	local win = self.Window
 	local theme = win.Theme
-	local row = self:_row(32, "Button")
+	local row = self:_row(rowH(win, 32), "Button")
 	local chipOn = opts.Hotkey ~= false and win._showChips
 	local btn = create("TextButton", {
 		Name = "Hit",
@@ -3090,11 +3150,14 @@ local function checkColor(theme)
 end
 
 function Tab:Toggle(text, default, callback, opts)
+	if type(default) == "function" then -- Toggle("Name", function(on) ... end)
+		default, callback, opts = false, default, callback
+	end
 	opts = opts or {}
 	local win = self.Window
 	local theme = win.Theme
 	local state = default == true
-	local row = self:_row(28, "Toggle")
+	local row = self:_row(rowH(win, 28), "Toggle")
 	local chipOn = opts.Hotkey ~= false and win._showChips
 	local btn = create("TextButton", {
 		Name = "Hit",
@@ -3107,11 +3170,24 @@ function Tab:Toggle(text, default, callback, opts)
 	})
 	local nameLabel = textLabel({
 		Name = "Label",
-		Size = UDim2.new(1, -(30 + (chipOn and (CHIP_W + 8) or 0)), 1, 0),
+		Size = UDim2.new(1, -(30 + TOGGLE_STATE_W + 6 + (chipOn and (CHIP_W + 8) or 0)), 1, 0),
 		Text = tostring(text),
 		TextSize = 13,
 		TextColor3 = theme.Text,
 		TextTruncate = Enum.TextTruncate.AtEnd,
+		Parent = btn,
+	})
+	-- the state in words, so nobody has to guess what a tick means
+	local stateLabel = textLabel({
+		Name = "State",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -(26 + 6), 0.5, 0),
+		Size = UDim2.fromOffset(TOGGLE_STATE_W, 18),
+		Text = state and "On" or "Off",
+		Font = FONT_MEDIUM,
+		TextSize = 12,
+		TextColor3 = state and theme.Accent or theme.Muted,
+		TextXAlignment = Enum.TextXAlignment.Right,
 		Parent = btn,
 	})
 	local boxStroke = stroke(state and theme.Accent or theme.Stroke, state and 0 or 0.8, 1)
@@ -3119,7 +3195,7 @@ function Tab:Toggle(text, default, callback, opts)
 		Name = "Box",
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, 0, 0.5, 0),
-		Size = UDim2.fromOffset(22, 22),
+		Size = UDim2.fromOffset(26, 26),
 		BackgroundColor3 = state and theme.Accent or theme.Background,
 		BorderSizePixel = 0,
 		Parent = btn,
@@ -3146,6 +3222,8 @@ function Tab:Toggle(text, default, callback, opts)
 		tween(box, 0.15, { BackgroundColor3 = state and theme.Accent or theme.Background })
 		tween(boxStroke, 0.15, { Color = state and theme.Accent or theme.Stroke, Transparency = state and 0 or 0.8 })
 		tween(check, 0.15, { TextTransparency = state and 0 or 1, TextColor3 = checkColor(theme) })
+		stateLabel.Text = state and "On" or "Off"
+		tween(stateLabel, 0.15, { TextColor3 = state and theme.Accent or theme.Muted })
 	end
 	win:_themed(render)
 
@@ -3168,7 +3246,7 @@ function Tab:Toggle(text, default, callback, opts)
 
 	local hk = self:_hotkey(row, opts, function()
 		obj:Set(not state)
-	end, tostring(text), chipOn and { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -(22 + 8), 0.5, 0) } or nil)
+	end, tostring(text), chipOn and { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -(26 + 6 + TOGGLE_STATE_W + 6), 0.5, 0) } or nil)
 	function obj.SetHotkey(_, key)
 		return hk ~= nil and hk:SetKey(key) or false
 	end
@@ -3195,6 +3273,9 @@ function Tab:Toggle(text, default, callback, opts)
 end
 
 function Tab:Slider(text, min, max, default, callback, opts)
+	if type(default) == "function" then -- Slider("Speed", 0, 100, function(v) ... end)
+		default, callback, opts = min, default, callback
+	end
 	opts = opts or {}
 	local win = self.Window
 	local theme = win.Theme
@@ -3226,7 +3307,7 @@ function Tab:Slider(text, min, max, default, callback, opts)
 	end
 
 	local value = snap(tonumber(default) or min)
-	local row = self:_row(40, "Slider")
+	local row = self:_row(win._touch and 54 or 40, "Slider")
 	local nameLabel = textLabel({
 		Name = "Label",
 		Size = UDim2.new(1, -70, 0, 18),
@@ -3250,7 +3331,7 @@ function Tab:Slider(text, min, max, default, callback, opts)
 	local track = create("TextButton", {
 		Name = "Track",
 		Position = UDim2.fromOffset(0, 22),
-		Size = UDim2.new(1, 0, 0, 16),
+		Size = UDim2.new(1, 0, 0, win._touch and 30 or 16),
 		BackgroundTransparency = 1,
 		AutoButtonColor = false,
 		BorderSizePixel = 0,
@@ -3277,7 +3358,7 @@ function Tab:Slider(text, min, max, default, callback, opts)
 		Name = "Knob",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0, 0.5),
-		Size = UDim2.fromOffset(12, 12),
+		Size = UDim2.fromOffset(win._touch and 18 or 12, win._touch and 18 or 12),
 		BackgroundColor3 = theme.White,
 		BorderSizePixel = 0,
 		Parent = bar,
@@ -3354,6 +3435,9 @@ function Tab:Slider(text, min, max, default, callback, opts)
 end
 
 function Tab:Input(text, placeholder, callback, opts)
+	if type(placeholder) == "function" then -- Input("Name", function(text) ... end)
+		placeholder, callback, opts = "type here", placeholder, callback
+	end
 	opts = opts or {}
 	local win = self.Window
 	local theme = win.Theme
@@ -3422,12 +3506,15 @@ end
 
 -- Keybind(text, defaultKeyCode, function() ... end). Click the key box, then press a key to rebind.
 function Tab:Keybind(text, default, callback, opts)
+	if type(default) == "function" then -- Keybind("Fly", function() ... end)
+		default, callback, opts = nil, default, callback
+	end
 	opts = opts or {}
 	local win = self.Window
 	local theme = win.Theme
 	local key = default
 	local listening = false
-	local row = self:_row(28, "Keybind")
+	local row = self:_row(rowH(win, 28), "Keybind")
 	textLabel({
 		Name = "Label",
 		Size = UDim2.new(1, -96, 1, 0),
@@ -4112,7 +4199,11 @@ local function elementOpts(name, info, extra)
 	return o
 end
 
+-- The info line is optional: NewButton("Name", fn) and NewButton("Name", "Info", fn) both work.
 function Section:NewButton(name, info, callback, extra)
+	if type(info) == "function" then
+		info, callback, extra = nil, info, callback
+	end
 	local obj = self._tab:Button(name, callback, elementOpts(name, info, extra))
 	return {
 		UpdateButton = function(_, newText)
@@ -4127,9 +4218,29 @@ function Section:NewButton(name, info, callback, extra)
 	}
 end
 
+-- NewToggle("Name", fn)  /  NewToggle("Name", true, fn)  /  NewToggle("Name", "Info", fn)
+-- The start state can also be set with extra = { Default = true }.
 function Section:NewToggle(name, info, callback, extra)
-	local obj = self._tab:Toggle(name, false, callback, elementOpts(name, info, extra))
+	local default = false
+	if type(info) == "function" then
+		info, callback, extra = nil, info, callback
+	elseif type(info) == "boolean" then
+		default, info = info, nil
+	end
+	if type(callback) == "function" and type(extra) == "boolean" then
+		default, extra = extra, nil
+	end
+	if type(extra) == "table" and extra.Default ~= nil then
+		default = extra.Default == true
+	end
+	local obj = self._tab:Toggle(name, default, callback, elementOpts(name, info, extra))
 	return {
+		Set = function(_, on, silent)
+			obj:Set(on == true, silent)
+		end,
+		Get = function()
+			return obj.Get()
+		end,
 		SetHotkey = function(_, key)
 			return obj:SetHotkey(key)
 		end,
@@ -4148,11 +4259,24 @@ function Section:NewToggle(name, info, callback, extra)
 	}
 end
 
--- argument order: (name, info, maxValue, minValue, callback)
+-- NewSlider("Speed", 100, fn)  =  0 to 100     NewSlider("Speed", 100, 10, fn)  =  10 to 100
+-- (an info line may come second: NewSlider("Speed", "Info", 100, 0, fn))
 function Section:NewSlider(name, info, maxValue, minValue, callback)
+	if type(info) ~= "string" and info ~= nil then
+		info, maxValue, minValue, callback = nil, info, maxValue, minValue
+	end
+	if type(minValue) == "function" then
+		minValue, callback = 0, minValue
+	end
 	minValue = tonumber(minValue) or 0
 	local obj = self._tab:Slider(name, minValue, maxValue, minValue, callback, { Tooltip = tipFor(name, info) })
 	return {
+		Set = function(_, value, silent)
+			obj:Set(value, silent)
+		end,
+		Get = function()
+			return obj.Get()
+		end,
 		UpdateSlider = function(_, newText, value)
 			if newText ~= nil then
 				obj:SetText(newText)
@@ -4174,19 +4298,43 @@ function Section:NewLabel(text)
 end
 
 function Section:NewTextBox(name, info, callback)
+	if type(info) == "function" then
+		info, callback = nil, info
+	end
 	self._tab:Input(name, "type here", callback, { Tooltip = tipFor(name, info) })
 end
 
 function Section:NewKeybind(name, info, key, callback)
+	if type(info) ~= "string" and info ~= nil then
+		info, key, callback = nil, info, key
+	end
+	if type(key) == "function" then
+		key, callback = nil, key
+	end
 	self._tab:Keybind(name, key, callback, { Tooltip = tipFor(name, info) })
 end
 
 function Section:NewDropdown(name, info, list, callback)
+	if type(info) == "table" then
+		info, list, callback = nil, info, list
+	end
 	return self._tab:Dropdown(name, list, callback, { Tooltip = tipFor(name, info) })
 end
 
 function Section:NewColorPicker(name, info, default, callback)
+	if type(info) ~= "string" and info ~= nil then
+		info, default, callback = nil, info, default
+	end
 	self._tab:ColorPicker(name, default, callback, { Tooltip = tipFor(name, info) })
+end
+
+-- Even shorter: skip tabs and sections. Window:Button("Hi", fn) adds to the newest tab
+-- (a tab called "Main" is made if there is none yet).
+for _, name in ipairs({ "Section", "Label", "Button", "Toggle", "Slider", "Input", "Keybind", "Dropdown", "ColorPicker" }) do
+	Library[name] = function(self, ...)
+		local tab = self.Tabs[#self.Tabs] or self:Tab("Main")
+		return tab[name](tab, ...)
+	end
 end
 
 ----------------------------------------------------------------------

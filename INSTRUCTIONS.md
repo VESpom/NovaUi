@@ -8,6 +8,31 @@ Small dark UI for Roblox executors. Tabs, sections, elements.
 local Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/VESpom/NovaUi/main/source.lua"))()
 ```
 
+## Quick start
+
+Four lines. No tabs, no sections needed:
+
+```lua
+local Window = Library.CreateLib("My Hub", "DarkTheme")
+
+Window:Button("Say hello", function() print("hello") end)
+Window:Toggle("God mode", function(on) print(on) end)
+Window:Slider("Speed", 100, function(v) print(v) end)
+```
+
+`Window:Button / Toggle / Slider / Input / Keybind / Dropdown / ColorPicker / Label` add to the newest tab. A tab called Main is made for you if there is none.
+
+The info line is optional everywhere. These all work:
+
+```lua
+Section:NewButton("Name", function() end)
+Section:NewButton("Name", "Info", function() end)
+Section:NewToggle("Name", function(on) end)
+Section:NewToggle("Name", true, function(on) end)   -- true = starts On
+Section:NewSlider("Name", 100, function(v) end)     -- 0 to 100
+Section:NewSlider("Name", 100, 10, function(v) end) -- 10 to 100
+```
+
 ## Creating UI Library Window
 
 ```lua
@@ -71,6 +96,8 @@ button:UpdateButton("New Text")
 ```
 
 ## Creating Toggles
+
+A toggle shows **On** or **Off** next to its box, so you never guess what a tick means.
 
 ```lua
 Section:NewToggle("ToggleText", "ToggleInfo", function(state)
@@ -167,6 +194,18 @@ Change one color later:
 ```lua
 Library:ChangeColor("Background", Color3.fromRGB(10, 10, 10))
 ```
+
+## Phones and tablets
+
+NovaUI notices a touch screen by itself:
+
+- rows, tabs and the slider are taller, so they are easy to tap
+- the window takes the room the screen has, and follows the screen when you rotate
+- sections stack in one column on a narrow screen
+- no hotkey boxes (there is no keyboard)
+- a **Menu** button appears when the window is hidden, to bring it back
+
+You do not need any code for this.
 
 ## Window options
 
