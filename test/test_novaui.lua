@@ -2254,6 +2254,26 @@ test("example_keysystem.lua: locked until hello123, then builds its tabs", funct
 	check(findByText(gui, "Hello") ~= nil, "tabs/buttons built after the right key")
 end)
 
+test("example_hello.lua: locked until hello123, then 3 tabs with a button and toggles", function()
+	local Lib = loadLib()
+	_G.loadstring = load
+	M.game.HttpGet = function()
+		return srcText:sub(1, -#TAIL - 1) .. "\n" .. HOOK .. TAIL
+	end
+	task.spawn(assert(load(readFile(SRC_DIR .. "/example_hello.lua"), "=example_hello.lua")))
+	M.advance(0.3)
+	local gui = currentGui()
+	findByText(gui, "Enter  ›").Activated:Fire()
+	M.advance(0.5)
+	submit(gui, "nope")
+	M.advance(0.5)
+	check(findByText(gui, "Say hello") == nil, "locked after a wrong key")
+	submit(gui, "hello123")
+	M.advance(4)
+	check(findByText(gui, "Say hello") ~= nil and findByText(gui, "God mode") ~= nil, "button and toggle built")
+	check(findByText(gui, "Player") ~= nil and findByText(gui, "Misc") ~= nil and findByText(gui, "Main") ~= nil, "3 tabs")
+end)
+
 test("regression: example_native.lua runs unchanged", function()
 	local Lib = loadLib()
 	-- it requires a ModuleScript: serve the library through game:GetService("ReplicatedStorage")
