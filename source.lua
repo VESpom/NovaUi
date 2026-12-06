@@ -4330,11 +4330,22 @@ end
 
 -- Even shorter: skip tabs and sections. Window:Button("Hi", fn) adds to the newest tab
 -- (a tab called "Main" is made if there is none yet).
-for _, name in ipairs({ "Section", "Label", "Button", "Toggle", "Slider", "Input", "Keybind", "Dropdown", "ColorPicker" }) do
+for _, name in ipairs({ "Section", "Label", "Button", "Toggle", "Input", "Keybind", "Dropdown", "ColorPicker" }) do
 	Library[name] = function(self, ...)
 		local tab = self.Tabs[#self.Tabs] or self:Tab("Main")
 		return tab[name](tab, ...)
 	end
+end
+
+-- Window:Slider("Speed", 100, fn) = 0 to 100;  Window:Slider("Speed", 100, 10, fn) = 10 to 100
+-- (same order as NewSlider: the biggest value first)
+function Library:Slider(name, maxValue, minValue, callback, opts)
+	if type(minValue) == "function" then
+		minValue, callback, opts = 0, minValue, callback
+	end
+	minValue = tonumber(minValue) or 0
+	local tab = self.Tabs[#self.Tabs] or self:Tab("Main")
+	return tab:Slider(name, minValue, maxValue, minValue, callback, opts)
 end
 
 ----------------------------------------------------------------------
